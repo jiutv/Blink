@@ -5,6 +5,7 @@ import android.os.Environment
 import android.util.Log
 
 import com.blinkbox.tv.spider.JarProxyBridge
+import com.blinkbox.tv.spider.SpiderInstanceBridge
 import com.blinkbox.tv.spider.js.AppLog
 import com.github.catvod.Proxy
 import com.github.catvod.crawler.JsLoader
@@ -132,6 +133,9 @@ class RemoteServer(
         if (jarFirst) {
             val jarProxy = JarProxyBridge.proxyInvoke(params)
             if (jarProxy != null) return getProxy(jarProxy, params["url"])
+            // JAR 内没有 Proxy 静态入口时，按 siteKey / 最近实例转发给 Spider.proxy()
+            val instanceProxy = SpiderInstanceBridge.proxyInvoke(params)
+            if (instanceProxy != null) return getProxy(instanceProxy, params["url"])
         }
         if (params["do"] == "ck") {
             return getProxy(

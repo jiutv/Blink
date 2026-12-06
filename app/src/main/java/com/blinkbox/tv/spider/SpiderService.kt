@@ -725,6 +725,7 @@ class SpiderService : Service() {
             spider.local = Local(siteKey.ifBlank { api })
             JarProxyBridge.bindSite(siteKey, key)
             JarProxyBridge.setRecent(key)
+            SpiderInstanceBridge.register(siteKey, spider)
             // AVBox 顺序：先 initApi 再 init；initApi 失败不阻断 init（老 JAR 未必实现）
             runCatching { spider.initApi(spiderApi) }
                 .onFailure { Log.w(TAG, "initApi 跳过：${it.readable()}") }
@@ -788,11 +789,17 @@ class SpiderService : Service() {
      * 部分 JAR 走的是自己的 Proxy.getUrl()，不注入就会拼出 127.0.0.1:-1。
      */
     private fun injectProxyPort(loader: DexClassLoader) {
-        runCatching {
-            val clazz = loader.loadClass("com.github.catvod.Proxy")
-            clazz.getMethod("set", Int::class.javaPrimitiveType).invoke(null, com.github.catvod.Proxy.getPort())
-        }.onFailure {
-            if (it !is ClassNotFoundException) Log.w(TAG, "Proxy 端口注入跳过：${it.readable()}")
+        val port = com.github.catvod.Proxy.getPort()
+        // 两个包名都尝试：部分 JAR 用的是 com.github.catvod.spider.Proxy 自带端口字段
+        listOf("com.github.catvod.Proxy", "com.github.catvod.spider.Proxy").forEach { name ->
+            runCatching {
+                val clazz = loader.loadClass(name)
+                clazz.getMethod("set", Int::class.javaPrimitiveType).invoke(null, port)
+            }.onFailure {
+                if (it !is ClassNotFoundException && it !is NoSuchMethodException) {
+                    Log.w(TAG, "Proxy 端口注入跳过（$name）：${it.readable()}")
+                }
+            }
         }
     }
 
