@@ -68,7 +68,10 @@ object ConfigParser {
                 ?.let { resolveUrl(sourceUrl, it) },
             logo = root.string("logo"),
             notice = root.string("notice"),
-            danmaku = root.string("danmaku", "danmakuUrl")?.takeIf { it.isNotBlank() },
+            danmaku = root.string("danmaku", "danmakuUrl")
+                ?.trim()
+                // 配置里的 danmaku 也可能是布尔开关，只有 http(s) 地址才当模板
+                ?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) },
             sites = sites,
             lives = lives,
             parses = parses,

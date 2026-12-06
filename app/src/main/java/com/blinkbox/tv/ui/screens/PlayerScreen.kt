@@ -1789,8 +1789,17 @@ fun PlayerScreen(
                     onDismissResume = { resumeDismissed = true },
                     onResumeEpisode = { i, ms -> pendingStartMs = ms; index = i },
                     onToggleDanmaku = {
-                        danmakuEnabled = !danmakuEnabled
+                        val turningOn = !danmakuEnabled
+                        danmakuEnabled = turningOn
                         danmakuPrefs.edit().putBoolean("enabled", danmakuEnabled).apply()
+                        if (turningOn && danmakuItems.isEmpty()) {
+                            val msg = if (danmakuUrl.isNullOrBlank()) {
+                                "当前源没有提供弹幕地址"
+                            } else {
+                                "弹幕地址没有返回数据，该集可能无弹幕"
+                            }
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                        }
                     },
                     onOpenSettings = { settingsOpen = true },
                     onToggleOrder = { episodesDescending = !episodesDescending },
@@ -1895,8 +1904,17 @@ fun PlayerScreen(
                     onFullscreen = { toggleFullscreen() },
                     onToggleOsd = { showOsd = !showOsd },
                     onToggleDanmaku = {
-                        danmakuEnabled = !danmakuEnabled
+                        val turningOn = !danmakuEnabled
+                        danmakuEnabled = turningOn
                         danmakuPrefs.edit().putBoolean("enabled", danmakuEnabled).apply()
+                        if (turningOn && danmakuItems.isEmpty()) {
+                            val msg = if (danmakuUrl.isNullOrBlank()) {
+                                "当前源没有提供弹幕地址"
+                            } else {
+                                "弹幕地址没有返回数据，该集可能无弹幕"
+                            }
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                        }
                     },
                     onDanmakuSize = {
                         danmakuSize = it
