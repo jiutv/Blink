@@ -663,6 +663,7 @@ fun PlayerScreen(
         val origin = timeshiftOrigin ?: return
         val token = ++timeshiftToken
         timeshiftSeeking = true
+        failoverHint = "时移加载中…"
         scope.launch {
             val result = resolveTimeshiftSource(config, epoch, origin.headers)
             if (token != timeshiftToken) return@launch
@@ -670,7 +671,7 @@ fun PlayerScreen(
             result.onSuccess { source ->
                 timeshiftAnchorMs = epoch
                 startSource(source, 0L)
-                failoverHint = "时移回看 ${formatTime(target.toInt())}"
+                failoverHint = "时移回看 ${formatClock(epoch)}"
             }.onFailure { failure ->
                 failoverHint = "时移播放失败：${failure.message ?: "未知错误"}"
             }
@@ -1002,7 +1003,10 @@ fun PlayerScreen(
     } else {
         0L
     }
-    val tsActive = timeshiftConfig != null && tsDurationMs > 0L
+    // 只有直播流（时长未知）或已经进入回看时才启用独立时移时间轴，
+    // 避免普通点播源恰好带 timeshift 字段时被错误接管进度条。
+    val tsActive = timeshiftConfig != null && tsDurationMs > 0L &&
+        (isLive || playDuration <= 0 || timeshiftAnchorMs > 0L)
     val tsAtLive = timeshiftAnchorMs <= 0L
     // 回看时：锚点到窗口起点的偏移 + 播放器内部进度 = 虚拟时间轴位置
     val tsPositionMs = when {
@@ -1346,6 +1350,7 @@ fun PlayerScreen(
                         isPlaying = playIsPlaying,
                         accent = accent.primary,
                         isLive = barLive,
+                        timeshiftStartMs = if (tsActive) tsWindowStart else 0L,
                         speed = speed,
                         subtitlesOn = subtitles,
                         hasPrev = index > 0,
@@ -1547,6 +1552,7 @@ fun PlayerScreen(
                             isPlaying = playIsPlaying,
                             accent = accent.primary,
                             isLive = barLive,
+                            timeshiftStartMs = if (tsActive) tsWindowStart else 0L,
                             speed = speed,
                             subtitlesOn = subtitles,
                             hasPrev = index > 0,
@@ -2381,6 +2387,11 @@ private fun formatTime(ms: Int): String {
     return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
 }
 
+/** 时移回看用真实时钟显示（HH:mm:ss）。 */
+private fun formatClock(epochMs: Long): String =
+    java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+        .format(java.util.Date(epochMs))
+
 // 画面比例选项（侧边按钮与设置面板共用）
 private val ResizeOptions = listOf(
     RESIZE_MODE_FIT to "默认",
@@ -2983,6 +2994,8 @@ private fun PlayerControlBar(
     isPlaying: Boolean,
     accent: Color,
     isLive: Boolean,
+    /** 时移回看时传窗口起点 epoch，进度条与气泡显示真实时钟而不是相对时长。 */
+    timeshiftStartMs: Long = 0L,
     speed: Float = 1f,
     subtitlesOn: Boolean = true,
     hasPrev: Boolean = true,
@@ -3015,6 +3028,7 @@ private fun PlayerControlBar(
             isPlaying = isPlaying,
             accent = accent,
             isLive = isLive,
+            timeshiftStartMs = timeshiftStartMs,
             hasPrev = hasPrev,
             hasNext = hasNext,
             onUserInteraction = onUserInteraction,
@@ -3068,7 +3082,11 @@ private fun PlayerControlBar(
             }
             Spacer(Modifier.width(8.dp))
             Text(
-                text = if (isLive) "LIVE" else formatTime(positionMs),
+                text = when {
+                    isLive -> "LIVE"
+                    timeshiftStartMs > 0L -> formatClock(timeshiftStartMs + positionMs)
+                    else -> formatTime(positionMs)
+                },
                 color = Color.White.copy(alpha = 0.9f),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
@@ -3164,7 +3182,7 @@ private fun PlayerControlBar(
                             .background(Color.White, CircleShape),
                     )
                     if (scrubFraction >= 0f) {
-                        val bubbleWidth = 54.dp
+                        val bubbleWidth = if (timeshiftStartMs > 0L) 66.dp else 54.dp
                         val bubbleX = (barWidth * scrubFraction - bubbleWidth / 2)
                             .coerceIn(0.dp, (barWidth - bubbleWidth).coerceAtLeast(0.dp))
                         Box(
@@ -3175,8 +3193,13 @@ private fun PlayerControlBar(
                                 .background(accent)
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                         ) {
+                            val previewMs = (scrubFraction * durationMs).toInt()
                             Text(
-                                text = formatTime((scrubFraction * durationMs).toInt()),
+                                text = if (timeshiftStartMs > 0L) {
+                                    formatClock(timeshiftStartMs + previewMs)
+                                } else {
+                                    formatTime(previewMs)
+                                },
                                 color = Color.Black,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -3242,6 +3265,7 @@ private fun FullscreenControlBar(
     isPlaying: Boolean,
     accent: Color,
     isLive: Boolean,
+    timeshiftStartMs: Long = 0L,
     hasPrev: Boolean,
     hasNext: Boolean,
     onUserInteraction: () -> Unit,
@@ -3273,7 +3297,12 @@ private fun FullscreenControlBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (isLive) "LIVE" else "${formatTime(positionMs)} / ${formatTime(durationMs)}",
+                    text = when {
+                        isLive -> "LIVE"
+                        timeshiftStartMs > 0L ->
+                            "${formatClock(timeshiftStartMs + positionMs)} / ${formatTime(durationMs)}"
+                        else -> "${formatTime(positionMs)} / ${formatTime(durationMs)}"
+                    },
                     color = Color.White.copy(alpha = 0.85f),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
@@ -3374,7 +3403,7 @@ private fun FullscreenControlBar(
                             .background(Color.White, CircleShape),
                     )
                     if (scrubFraction >= 0f) {
-                        val bubbleWidth = 54.dp
+                        val bubbleWidth = if (timeshiftStartMs > 0L) 66.dp else 54.dp
                         val bubbleX = (barWidth * scrubFraction - bubbleWidth / 2)
                             .coerceIn(0.dp, (barWidth - bubbleWidth).coerceAtLeast(0.dp))
                         Box(
@@ -3385,8 +3414,13 @@ private fun FullscreenControlBar(
                                 .background(accent)
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                         ) {
+                            val previewMs = (scrubFraction * durationMs).toInt()
                             Text(
-                                text = formatTime((scrubFraction * durationMs).toInt()),
+                                text = if (timeshiftStartMs > 0L) {
+                                    formatClock(timeshiftStartMs + previewMs)
+                                } else {
+                                    formatTime(previewMs)
+                                },
                                 color = Color.Black,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
