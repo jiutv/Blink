@@ -2,6 +2,7 @@ package com.blinkbox.tv.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.border
@@ -68,7 +69,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun LiveScreen(
     groups: List<LiveGroup>,
@@ -164,7 +165,7 @@ fun LiveScreen(
                 }
             }
         }
-        item {
+        stickyHeader(key = "live-player") {
             LivePlayerCard(
                 channel = selected,
                 player = player,
