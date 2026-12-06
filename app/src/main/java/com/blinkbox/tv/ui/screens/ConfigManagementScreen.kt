@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blinkbox.tv.model.ConfigLine
 import com.blinkbox.tv.model.ConfigSource
+import com.blinkbox.tv.model.LiveGroup
 import com.blinkbox.tv.ui.theme.BlinkTheme
 
 private enum class SourceTab(val label: String, val type: String) {
@@ -78,6 +79,7 @@ private enum class SourceTab(val label: String, val type: String) {
 @Composable
 fun ConfigManagementScreen(
     sources: List<ConfigSource>,
+    lives: List<LiveGroup> = emptyList(),
     onSave: (List<ConfigSource>) -> Unit,
     onBack: () -> Unit,
     loading: Boolean = false,
@@ -102,6 +104,7 @@ fun ConfigManagementScreen(
     val filtered = sources
         .filter { it.type == activeTab.type }
         .sortedBy { it.order }
+    val configuredLives = if (activeTab == SourceTab.LIVE) lives else emptyList()
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -302,7 +305,7 @@ fun ConfigManagementScreen(
             }
         }
 
-            if (filtered.isEmpty()) {
+            if (filtered.isEmpty() && configuredLives.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(
@@ -338,6 +341,28 @@ fun ConfigManagementScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (configuredLives.isNotEmpty()) {
+                        item(key = "configured-lives-header") {
+                            Text(
+                                text = "配置自带的直播 · ${configuredLives.size} 个分组",
+                                color = colors.muted,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        items(configuredLives, key = { "live-${it.name}-${it.sourceUrl.orEmpty()}" }) { group ->
+                            ConfiguredLiveRow(group, colors)
+                        }
+                        if (filtered.isNotEmpty()) {
+                            item(key = "manual-lives-header") {
+                                Text(
+                                    text = "手动添加的直播源",
+                                    color = colors.muted,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
+                            }
+                        }
+                    }
                     itemsIndexed(filtered, key = { _, it -> it.id }) { index, source ->
                         SourceRow(
                             source = source,
@@ -382,6 +407,45 @@ fun ConfigManagementScreen(
                 editing = null
             },
         )
+    }
+}
+
+@Composable
+private fun ConfiguredLiveRow(
+    group: LiveGroup,
+    colors: com.blinkbox.tv.ui.theme.BlinkColors,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.card)
+            .border(1.dp, colors.line, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.LiveTv,
+            contentDescription = null,
+            tint = colors.switchOn,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = group.name,
+                color = colors.text,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (group.channels.isNotEmpty()) "${group.channels.size} 个频道" else "来自配置",
+                color = colors.muted,
+                fontSize = 11.sp,
+            )
+        }
+        Text("配置", color = colors.muted, fontSize = 10.sp)
     }
 }
 
