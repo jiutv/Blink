@@ -44,6 +44,14 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Set up Python 3.10 (Chaquopy build Python)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Configure Chaquopy build Python
+        run: echo "chaquo.python.buildPython=$(command -v python3.10 || command -v python)" > local.properties
+
       - name: Compute next version
         id: version
         env:
