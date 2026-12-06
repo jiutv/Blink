@@ -465,6 +465,7 @@ fun BlinkBoxRoot(
                         initialChannel = lastLiveChannel,
                         onChannelSelected = { lastLiveChannel = it },
                         onOpenConfig = { push(Screen.ConfigManagement) },
+                        onBack = { back() },
                         onFullscreen = { selected ->
                             val group = state.liveGroups.firstOrNull { group ->
                                 group.channels.any {

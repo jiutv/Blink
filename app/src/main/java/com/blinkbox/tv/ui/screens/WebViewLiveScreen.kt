@@ -87,6 +87,8 @@ fun WebViewLiveScreen(
     embedded: Boolean = false,
     videoScale: String = "contain",
     playbackSpeed: Float = 1f,
+    playbackPaused: Boolean = false,
+    reloadSignal: Int = 0,
 ) {
     if (channels.isEmpty()) {
         Box(
@@ -112,6 +114,19 @@ fun WebViewLiveScreen(
     LaunchedEffect(controller, videoScale, playbackSpeed) {
         controller.setVideoScale(videoScale)
         controller.setPlaybackSpeed(playbackSpeed)
+    }
+
+    LaunchedEffect(controller, playbackPaused) {
+        controller.setPlaybackPaused(playbackPaused)
+    }
+
+    var lastHandledReload by remember(controller) { mutableStateOf(reloadSignal) }
+
+    LaunchedEffect(controller, reloadSignal) {
+        if (reloadSignal != lastHandledReload) {
+            lastHandledReload = reloadSignal
+            controller.retry()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -450,6 +465,7 @@ private class WebViewLiveController(
     private var lastStallReload = 0L
     private var videoScale = "contain"
     private var playbackSpeed = 1f
+    private var playbackPaused = false
 
     private var pendingIndex: Int? = null
     private var pendingUrl: String? = null
@@ -686,6 +702,10 @@ private class WebViewLiveController(
     fun resume() {
         appPaused = false
         webView?.onResume()
+        if (playbackPaused) {
+            setPlaybackPaused(true)
+            return
+        }
         webView?.evaluateJavascript(
             "window.__bbNativePaused=0; window.__bbMediaPaused=0; " +
                 "window.__tvboxPlay && window.__tvboxPlay()",
@@ -851,6 +871,12 @@ private class WebViewLiveController(
             "window.__tvboxSetSpeed && window.__tvboxSetSpeed($playbackSpeed)",
             null,
         )
+        if (playbackPaused) {
+            webView?.evaluateJavascript(
+                "window.__tvboxPause && window.__tvboxPause()",
+                null,
+            )
+        }
     }
 
     fun setVideoScale(scale: String) {
@@ -867,6 +893,21 @@ private class WebViewLiveController(
             "window.__tvboxSetSpeed && window.__tvboxSetSpeed($speed)",
             null,
         )
+    }
+
+    fun setPlaybackPaused(paused: Boolean) {
+        playbackPaused = paused
+        if (paused) {
+            webView?.evaluateJavascript(
+                "window.__tvboxPause && window.__tvboxPause()",
+                null,
+            )
+        } else {
+            webView?.evaluateJavascript(
+                "window.__tvboxPlay && window.__tvboxPlay()",
+                null,
+            )
+        }
     }
 
     private fun pauseOldVideo() {

@@ -1,6 +1,10 @@
 package com.blinkbox.tv.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.os.BatteryManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -46,15 +49,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -183,12 +194,12 @@ fun LiveScreen(
     }
 
     val colors = BlinkTheme.colors
+    HideStatusBar()
 
     Box(
         modifier
             .fillMaxSize()
             .background(colors.ink)
-            .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -202,6 +213,7 @@ fun LiveScreen(
                         playbackSpeed = playbackSpeed,
                         paused = paused,
                         webReloadSignal = webReloadSignal,
+                        nowMs = now,
                         onBack = onBack,
                         onTogglePause = { paused = !paused },
                         onRefresh = {
@@ -333,6 +345,19 @@ fun LiveScreen(
         }
     }
 }
+}
+
+@Composable
+private fun HideStatusBar() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.context as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.hide(WindowInsetsCompat.Type.statusBars())
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.statusBars())
+        }
+    }
 }
 
 @Composable
@@ -521,9 +546,17 @@ private fun LivePlayerCard(
     player: ExoPlayer,
     videoScale: String,
     playbackSpeed: Float,
+    paused: Boolean,
+    webReloadSignal: Int,
+    nowMs: Long,
+    onBack: () -> Unit,
+    onTogglePause: () -> Unit,
+    onRefresh: () -> Unit,
     onFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val battery = remember(nowMs) { batteryPercent(context) }
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(4.dp))
@@ -548,6 +581,8 @@ private fun LivePlayerCard(
                 embedded = true,
                 videoScale = videoScale,
                 playbackSpeed = playbackSpeed,
+                playbackPaused = paused,
+                reloadSignal = webReloadSignal,
             )
         } else {
             AndroidView(
@@ -567,24 +602,155 @@ private fun LivePlayerCard(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+
         Box(
             Modifier
-                .align(Alignment.BottomEnd)
-                .padding(10.dp)
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.45f))
-                .clickable(onClick = onFullscreen),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .height(76.dp)
+                .align(Alignment.TopStart)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Black.copy(alpha = 0.62f), Color.Transparent),
+                    ),
+                ),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Fullscreen,
-                contentDescription = "全屏播放",
-                tint = Color.White,
-                modifier = Modifier.size(20.dp),
-            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LiveOverlayButton(
+                    icon = Icons.Rounded.ArrowBackIosNew,
+                    description = "返回",
+                    buttonSize = 32.dp,
+                    iconSize = 17.dp,
+                    onClick = onBack,
+                )
+                Spacer(Modifier.width(9.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = channel.name,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "线路 1/${channel.urls.size.coerceAtLeast(1)}",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                    )
+                }
+                Text(
+                    text = formatClock(nowMs),
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = 11.sp,
+                )
+                Spacer(Modifier.width(5.dp))
+                BatteryIndicator(percent = battery)
+            }
+        }
+
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f)),
+                    ),
+                ),
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LiveOverlayButton(
+                    icon = if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                    description = if (paused) "继续播放" else "暂停",
+                    onClick = onTogglePause,
+                )
+                Spacer(Modifier.width(8.dp))
+                LiveOverlayButton(
+                    icon = Icons.Rounded.Refresh,
+                    description = "刷新",
+                    onClick = onRefresh,
+                )
+                Spacer(Modifier.weight(1f))
+                LiveOverlayButton(
+                    icon = Icons.Rounded.Fullscreen,
+                    description = "全屏播放",
+                    onClick = onFullscreen,
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun LiveOverlayButton(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+    buttonSize: Dp = 34.dp,
+    iconSize: Dp = 20.dp,
+) {
+    Box(
+        Modifier
+            .size(buttonSize)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = Color.White,
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
+@Composable
+private fun BatteryIndicator(percent: Int) {
+    val level = percent.coerceIn(0, 100)
+    Canvas(Modifier.size(width = 22.dp, height = 11.dp)) {
+        val stroke = 1.4.dp.toPx()
+        val bodyWidth = size.width * 0.86f
+        val bodyHeight = size.height
+        drawRect(
+            color = Color.White.copy(alpha = 0.85f),
+            size = Size(bodyWidth, bodyHeight),
+            style = Stroke(width = stroke),
+        )
+        drawRect(
+            color = Color.White.copy(alpha = 0.85f),
+            topLeft = Offset(bodyWidth + stroke, bodyHeight * 0.3f),
+            size = Size(size.width * 0.07f, bodyHeight * 0.4f),
+        )
+        drawRect(
+            color = if (level <= 20) Color(0xFFFF5252) else Color.White.copy(alpha = 0.9f),
+            topLeft = Offset(stroke, stroke),
+            size = Size(
+                (bodyWidth - stroke * 2f) * (level / 100f),
+                bodyHeight - stroke * 2f,
+            ),
+        )
+    }
+}
+
+private fun batteryPercent(context: Context): Int {
+    val manager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+    val value = manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 100
+    return if (value in 0..100) value else 100
 }
 
 private fun resizeModeFor(scale: String): Int = when (scale) {
