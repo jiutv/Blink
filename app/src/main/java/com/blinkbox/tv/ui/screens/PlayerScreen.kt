@@ -1751,531 +1751,50 @@ fun PlayerScreen(
                 }
 
                 // ── 下方：信息卡 + 操作 + 剧集 ───────────────────────
-                Column(
-                    Modifier
+                PlayerDetailColumn(
+                    modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 14.dp),
-                ) {
-                    // 信息卡
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(playerSkin.surface)
-                            .border(1.dp, playerSkin.line, RoundedCornerShape(18.dp))
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Box(
-                            Modifier
-                                .width(88.dp)
-                                .aspectRatio(2f / 3f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(playerSkin.surfaceAlt),
-                        ) {
-                            var failed by remember(item.poster) { mutableStateOf(false) }
-                            // 先垫一张同种子的渐变海报，图片加载完成前不会只剩一块纯色
-                            PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
-                            if (!item.poster.isNullOrBlank() && !failed) {
-                                AsyncImage(
-                                    model = rememberImageModel(item.poster),
-                                    contentDescription = item.name,
-                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                    onError = { failed = true },
-                                )
-                            }
-                        }
-
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = item.name,
-                                color = playerSkin.text,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            val meta = buildList {
-                                item.typeName?.takeIf { it.isNotBlank() }?.let { add(it) }
-                                item.year?.takeIf { it.isNotBlank() }?.let { add(it) }
-                                item.area?.takeIf { it.isNotBlank() }?.let { add(it) }
-                                item.score?.takeIf { it.isNotBlank() }?.let { add("★ $it") }
-                                item.remarks?.takeIf { it.isNotBlank() }?.let { add(it) }
-                            }.joinToString(" · ")
-                            if (meta.isNotBlank()) {
-                                Text(
-                                    text = meta,
-                                    color = playerSkin.muted,
-                                    fontSize = 11.sp,
-                                    lineHeight = 16.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            // 站点名、导演、演员各占一排
-                            item.siteName.takeIf { it.isNotBlank() }?.let { source ->
-                                Text(
-                                    text = source,
-                                    // 深色用亮金，浅色用深金，保证两种主题下都清晰
-                                    color = if (playerSkin.dark) Color(0xFFFFD166) else Color(0xFFB7791F),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    lineHeight = 16.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            detail?.director?.trim()?.takeIf { it.isNotBlank() }?.let { director ->
-                                Text(
-                                    text = "导演：$director",
-                                    color = playerSkin.muted,
-                                    fontSize = 11.sp,
-                                    lineHeight = 16.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            detail?.actors?.trim()?.takeIf { it.isNotBlank() }?.let { actors ->
-                                Text(
-                                    text = "演员：$actors",
-                                    color = playerSkin.muted,
-                                    fontSize = 11.sp,
-                                    lineHeight = 16.sp,
-                                    // 两排展示，尽量把所有演员都列出来
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            // 收藏 / 详情：两个入口样式保持一致
-                            Spacer(Modifier.height(6.dp))
-                            Row(
-                                Modifier.align(Alignment.End),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(
-                                            if (isFavorite) {
-                                                accent.primary.copy(alpha = 0.12f)
-                                            } else {
-                                                playerSkin.surfaceAlt
-                                            },
-                                        )
-                                        .border(
-                                            1.dp,
-                                            if (isFavorite) {
-                                                accent.primary.copy(alpha = 0.5f)
-                                            } else {
-                                                playerSkin.line
-                                            },
-                                            RoundedCornerShape(50),
-                                        )
-                                        .clickable { onToggleFavorite() }
-                                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                                ) {
-                                    Text(
-                                        text = if (isFavorite) "已收藏" else "收藏",
-                                        color = if (isFavorite) accent.primary else playerSkin.text,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                                if (!detail?.content.isNullOrBlank()) {
-                                    Box(
-                                        Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .background(playerSkin.surfaceAlt)
-                                            .border(1.dp, playerSkin.line, RoundedCornerShape(50))
-                                            .clickable { showSynopsis = true }
-                                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                                    ) {
-                                        Text(
-                                            text = "详情 ›",
-                                            color = playerSkin.text,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 续播提示（来自历史记录，仅从详情页进入且从头播放时显示）
-                    val resumeEpisodeIndex = resumeSnapshot
-                        ?.takeIf {
-                            startPositionMs == 0L &&
-                                it.episodeName.isNotBlank() &&
-                                it.positionMs > 5000L &&
-                                it.durationMs > 0L &&
-                                it.progress < 0.95f &&
-                                !resumeDismissed
-                        }
-                        ?.let { entry -> episodes.indexOfFirst { it.name == entry.episodeName } }
-                        ?: -1
-                    val resumeInfo = resumeSnapshot
-                    if (resumeInfo != null && resumeEpisodeIndex >= 0) {
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(accent.primary.copy(alpha = 0.12f))
-                                .border(1.dp, accent.primary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                                .clickable {
-                                    resumeDismissed = true
-                                    if (index == resumeEpisodeIndex) {
-                                        episodes.getOrNull(resumeEpisodeIndex)?.let {
-                                            playEpisode(it, resumeInfo.positionMs)
-                                        }
-                                    } else {
-                                        pendingStartMs = resumeInfo.positionMs
-                                        index = resumeEpisodeIndex
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = accent.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = "上次看到 ${resumeInfo.episodeName}",
-                                    color = playerSkin.text,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    text = "${formatTime(resumeInfo.positionMs.toInt())} · 点击继续",
-                                    color = playerSkin.muted,
-                                    fontSize = 11.sp,
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = accent.primary.copy(alpha = 0.7f),
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(16.dp))
-
-                    // 主操作：图标 + 文案，等距排布
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (!isLive) {
-                            FocusAction(
-                                icon = Icons.Rounded.SwapHoriz,
-                                label = if (sourceCandidates.isNotEmpty()) {
-                                    "换源 ${sourceCandidates.size}"
-                                } else {
-                                    "换源"
-                                },
-                                onClick = onFindSources,
-                            )
-                        }
-                        FocusAction(
-                            icon = Icons.Rounded.Comment,
-                            label = if (danmakuEnabled) "弹幕开" else "弹幕关",
-                            active = danmakuEnabled,
-                            onClick = {
-                                danmakuEnabled = !danmakuEnabled
-                                danmakuPrefs.edit().putBoolean("enabled", danmakuEnabled).apply()
-                            },
-                        )
-                        FocusAction(
-                            icon = Icons.Rounded.Settings,
-                            label = "设置",
-                            onClick = { settingsOpen = true },
-                        )
-                    }
-
-                    // 换源候选
-                    if (sourceSearching || sourceCandidates.isNotEmpty()) {
-                        Spacer(Modifier.height(18.dp))
-                        Text(
-                            text = if (sourceSearching) "搜索源中…" else "可换源",
-                            color = playerSkin.text,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            itemsIndexed(sourceCandidates, key = { _, c -> "${c.siteKey}-${c.id}" }) { _, cand ->
-                                var focused by remember { mutableStateOf(false) }
-                                val shape = RoundedCornerShape(14.dp)
-                                Box(
-                                    Modifier
-                                        .scale(if (focused) 1.05f else 1f)
-                                        .clip(shape)
-                                        .background(
-                                            if (focused) playerSkin.surfaceAlt else playerSkin.surface,
-                                        )
-                                        .then(
-                                            if (focused) {
-                                                Modifier.border(1.4.dp, accent.primary.copy(alpha = 0.9f), shape)
-                                            } else {
-                                                Modifier
-                                            },
-                                        )
-                                        .onFocusChanged { focused = it.isFocused }
-                                        .clickable {
-                                            onSwitchSource(
-                                                cand,
-                                                currentEpisode?.name,
-                                                index,
-                                                player.currentPosition.coerceAtLeast(0L),
-                                            )
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            Modifier
-                                                .size(26.dp)
-                                                .clip(CircleShape)
-                                                .background(accent.primary.copy(alpha = 0.18f)),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Text(
-                                                text = cand.siteName.take(1).ifBlank { "源" },
-                                                color = accent.primary,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                        }
-                                        Spacer(Modifier.width(8.dp))
-                                        Column {
-                                            Text(text = cand.name, color = playerSkin.text, fontSize = 12.sp, maxLines = 1)
-                                            Text(text = cand.siteName, color = playerSkin.muted, fontSize = 10.sp)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 线路切换（放在播放列表上方，即使只有一条线路也显示）
-                    if (groups.isNotEmpty()) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "线路",
-                                color = playerSkin.text,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (groups.size > 1) {
-                                Row(
-                                    Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { jumpToGroup((groupIndex + 1) % groups.size) }
-                                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "快捷换线",
-                                        color = accent.primary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Icon(
-                                        imageVector = Icons.Rounded.SwapHoriz,
-                                        contentDescription = null,
-                                        tint = accent.primary,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            itemsIndexed(groups) { gIdx, name ->
-                                val selected = gIdx == groupIndex
-                                var focused by remember { mutableStateOf(false) }
-                                val shape = RoundedCornerShape(14.dp)
-                                Box(
-                                    Modifier
-                                        .scale(if (focused) 1.05f else 1f)
-                                        .clip(shape)
-                                        .background(
-                                            when {
-                                                selected -> accent.primary.copy(alpha = 0.18f)
-                                                focused -> playerSkin.surfaceAlt
-                                                else -> playerSkin.surface
-                                            },
-                                        )
-                                        .then(
-                                            if (focused || selected) {
-                                                Modifier.border(1.2.dp, accent.primary.copy(alpha = 0.9f), shape)
-                                            } else {
-                                                Modifier.border(1.dp, playerSkin.line, shape)
-                                            },
-                                        )
-                                        .onFocusChanged { focused = it.isFocused }
-                                        .clickable { jumpToGroup(gIdx) }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                ) {
-                                    Text(
-                                        text = name.ifBlank { "线路${gIdx + 1}" },
-                                        color = if (selected) accent.primary else playerSkin.muted,
-                                        fontSize = 12.sp,
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                    }
-
-                    // ── 播放列表 ──────────────────────────────────
-                    Spacer(Modifier.height(22.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = buildString {
-                                append("播放列表  ·  共 ${episodes.size} 集")
-                                if (groups.size > 1) append("  ·  ${groups.size} 线路")
-                                if (episodes.isNotEmpty()) append("  ·  第 ${index + 1} 集")
-                            },
-                            color = playerSkin.text,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(playerSkin.surfaceAlt)
-                                .clickable { episodesDescending = !episodesDescending }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) {
-                            Text(
-                                text = if (episodesDescending) "倒序" else "正序",
-                                color = accent.primary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-
-                    // 剧集（4 列网格，支持正序/倒序）
-                    val displayOrder = if (episodesDescending) {
-                        episodes.indices.reversed().toList()
-                    } else {
-                        episodes.indices.toList()
-                    }
-                    val rows = (displayOrder.size + 3) / 4
-                    repeat(rows) { rowIdx ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            repeat(4) { colIdx ->
-                                val pos = rowIdx * 4 + colIdx
-                                if (pos < displayOrder.size) {
-                                    val idx = displayOrder[pos]
-                                    val ep = episodes[idx]
-                                    val selected = idx == index
-                                    val shape = RoundedCornerShape(12.dp)
-                                    val sessionProgress = sessionPositions[ep.name]
-                                    val resumeFraction = when {
-                                        // 当前集跟着播放进度实时走
-                                        idx == index && playDuration > 0 ->
-                                            (playPosition.toFloat() / playDuration).coerceIn(0f, 1f)
-                                        sessionProgress != null && sessionProgress.second > 0L ->
-                                            (sessionProgress.first.toFloat() / sessionProgress.second).coerceIn(0f, 1f)
-                                        else -> resumeSnapshot?.episodePositions?.get(ep.name)?.progress
-                                            ?: resumeSnapshot
-                                                ?.takeIf { it.episodeName == ep.name && it.durationMs > 0L }
-                                                ?.progress
-                                            ?: 0f
-                                    }
-                                    var focused by remember { mutableStateOf(false) }
-                                    val epBg = when {
-                                        selected -> accent.primary.copy(alpha = 0.18f)
-                                        focused -> playerSkin.surfaceAlt
-                                        else -> playerSkin.surface
-                                    }
-                                    Box(
-                                        Modifier
-                                            .weight(1f)
-                                            .scale(if (focused) 1.04f else 1f)
-                                            .clip(shape)
-                                            .background(epBg)
-                                            .then(
-                                                when {
-                                                    selected -> Modifier.border(
-                                                        1.2.dp,
-                                                        accent.primary.copy(alpha = 0.7f),
-                                                        shape,
-                                                    )
-                                                    focused -> Modifier.border(
-                                                        1.4.dp,
-                                                        accent.primary.copy(alpha = 0.9f),
-                                                        shape,
-                                                    )
-                                                    else -> Modifier.border(1.dp, playerSkin.line, shape)
-                                                },
-                                            )
-                                            .onFocusChanged { focused = it.isFocused }
-                                            .clickable {
-                                                resumeDismissed = true
-                                                index = idx
-                                            }
-                                            .padding(vertical = 11.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = ep.name,
-                                            color = if (selected) accent.primary else playerSkin.text,
-                                            fontSize = 12.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                            maxLines = 1,
-                                        )
-                                        if (resumeFraction > 0.01f) {
-                                            Box(
-                                                Modifier
-                                                    .align(Alignment.BottomStart)
-                                                    .fillMaxWidth(resumeFraction)
-                                                    .height(2.dp)
-                                                    .background(accent.primary.copy(alpha = 0.85f)),
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    Spacer(Modifier.weight(1f))
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-                }
+                    playerSkin = playerSkin,
+                    item = item,
+                    detail = detail,
+                    isFavorite = isFavorite,
+                    accent = accent,
+                    isLive = isLive,
+                    episodes = episodes,
+                    groups = groups,
+                    groupIndex = groupIndex,
+                    index = index,
+                    episodesDescending = episodesDescending,
+                    danmakuEnabled = danmakuEnabled,
+                    sourceCandidates = sourceCandidates,
+                    sourceSearching = sourceSearching,
+                    sessionPositions = sessionPositions,
+                    resumeSnapshot = resumeSnapshot,
+                    startPositionMs = startPositionMs,
+                    playPosition = playPosition,
+                    playDuration = playDuration,
+                    currentEpisode = currentEpisode,
+                    player = player,
+                    onToggleFavorite = onToggleFavorite,
+                    onFindSources = onFindSources,
+                    onSwitchSource = onSwitchSource,
+                    jumpToGroup = { jumpToGroup(it) },
+                    playEpisode = { ep, pos -> playEpisode(ep, pos) },
+                    onShowSynopsis = { showSynopsis = true },
+                    onDismissResume = { resumeDismissed = true },
+                    onResumeEpisode = { i, ms -> pendingStartMs = ms; index = i },
+                    onToggleDanmaku = {
+                        danmakuEnabled = !danmakuEnabled
+                        danmakuPrefs.edit().putBoolean("enabled", danmakuEnabled).apply()
+                    },
+                    onOpenSettings = { settingsOpen = true },
+                    onToggleOrder = { episodesDescending = !episodesDescending },
+                    onSelectEpisode = { idx -> resumeDismissed = true; index = idx },
+                )
             }
 
         // 详情面板：与设置面板同样的弹出方式，但只在播放器下方区域展开
@@ -4723,5 +4242,555 @@ private fun PlaybackDetailSheet(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PlayerDetailColumn(
+    modifier: Modifier,
+    playerSkin: PlayerSkin,
+    item: MediaItem,
+    detail: MediaDetail?,
+    isFavorite: Boolean,
+    accent: AccentPalette,
+    isLive: Boolean,
+    episodes: List<Episode>,
+    groups: List<String>,
+    groupIndex: Int,
+    index: Int,
+    episodesDescending: Boolean,
+    danmakuEnabled: Boolean,
+    sourceCandidates: List<MediaItem>,
+    sourceSearching: Boolean,
+    sessionPositions: Map<String, Pair<Long, Long>>,
+    resumeSnapshot: HistoryEntry?,
+    startPositionMs: Long,
+    playPosition: Long,
+    playDuration: Long,
+    currentEpisode: Episode?,
+    player: ExoPlayer,
+    onToggleFavorite: () -> Unit,
+    onFindSources: () -> Unit,
+    onSwitchSource: (MediaItem, String?, Int, Long) -> Unit,
+    jumpToGroup: (Int) -> Unit,
+    playEpisode: (Episode, Long) -> Unit,
+    onShowSynopsis: () -> Unit,
+    onDismissResume: () -> Unit,
+    onResumeEpisode: (Int, Long) -> Unit,
+    onToggleDanmaku: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onToggleOrder: () -> Unit,
+    onSelectEpisode: (Int) -> Unit,
+) {
+    Column(modifier) {
+                    // 信息卡
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(playerSkin.surface)
+                            .border(1.dp, playerSkin.line, RoundedCornerShape(18.dp))
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Box(
+                            Modifier
+                                .width(88.dp)
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(playerSkin.surfaceAlt),
+                        ) {
+                            var failed by remember(item.poster) { mutableStateOf(false) }
+                            // 先垫一张同种子的渐变海报，图片加载完成前不会只剩一块纯色
+                            PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
+                            if (!item.poster.isNullOrBlank() && !failed) {
+                                AsyncImage(
+                                    model = rememberImageModel(item.poster),
+                                    contentDescription = item.name,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                    onError = { failed = true },
+                                )
+                            }
+                        }
+
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = item.name,
+                                color = playerSkin.text,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            val meta = buildList {
+                                item.typeName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                item.year?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                item.area?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                item.score?.takeIf { it.isNotBlank() }?.let { add("★ $it") }
+                                item.remarks?.takeIf { it.isNotBlank() }?.let { add(it) }
+                            }.joinToString(" · ")
+                            if (meta.isNotBlank()) {
+                                Text(
+                                    text = meta,
+                                    color = playerSkin.muted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            // 站点名、导演、演员各占一排
+                            item.siteName.takeIf { it.isNotBlank() }?.let { source ->
+                                Text(
+                                    text = source,
+                                    // 深色用亮金，浅色用深金，保证两种主题下都清晰
+                                    color = if (playerSkin.dark) Color(0xFFFFD166) else Color(0xFFB7791F),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 16.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            detail?.director?.trim()?.takeIf { it.isNotBlank() }?.let { director ->
+                                Text(
+                                    text = "导演：$director",
+                                    color = playerSkin.muted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            detail?.actors?.trim()?.takeIf { it.isNotBlank() }?.let { actors ->
+                                Text(
+                                    text = "演员：$actors",
+                                    color = playerSkin.muted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp,
+                                    // 两排展示，尽量把所有演员都列出来
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            // 收藏 / 详情：两个入口样式保持一致
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                Modifier.align(Alignment.End),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            if (isFavorite) {
+                                                accent.primary.copy(alpha = 0.12f)
+                                            } else {
+                                                playerSkin.surfaceAlt
+                                            },
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (isFavorite) {
+                                                accent.primary.copy(alpha = 0.5f)
+                                            } else {
+                                                playerSkin.line
+                                            },
+                                            RoundedCornerShape(50),
+                                        )
+                                        .clickable { onToggleFavorite() }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        text = if (isFavorite) "已收藏" else "收藏",
+                                        color = if (isFavorite) accent.primary else playerSkin.text,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                if (!detail?.content.isNullOrBlank()) {
+                                    Box(
+                                        Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(playerSkin.surfaceAlt)
+                                            .border(1.dp, playerSkin.line, RoundedCornerShape(50))
+                                            .clickable { onShowSynopsis() }
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    ) {
+                                        Text(
+                                            text = "详情 ›",
+                                            color = playerSkin.text,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 续播提示（来自历史记录，仅从详情页进入且从头播放时显示）
+                    val resumeEpisodeIndex = resumeSnapshot
+                        ?.takeIf {
+                            startPositionMs == 0L &&
+                                it.episodeName.isNotBlank() &&
+                                it.positionMs > 5000L &&
+                                it.durationMs > 0L &&
+                                it.progress < 0.95f &&
+                                !resumeDismissed
+                        }
+                        ?.let { entry -> episodes.indexOfFirst { it.name == entry.episodeName } }
+                        ?: -1
+                    val resumeInfo = resumeSnapshot
+                    if (resumeInfo != null && resumeEpisodeIndex >= 0) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(accent.primary.copy(alpha = 0.12f))
+                                .border(1.dp, accent.primary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                .clickable {
+                                    onDismissResume()
+                                    if (index == resumeEpisodeIndex) {
+                                        episodes.getOrNull(resumeEpisodeIndex)?.let {
+                                            playEpisode(it, resumeInfo.positionMs)
+                                        }
+                                    } else {
+                                        onResumeEpisode(resumeEpisodeIndex, resumeInfo.positionMs)
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = accent.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "上次看到 ${resumeInfo.episodeName}",
+                                    color = playerSkin.text,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = "${formatTime(resumeInfo.positionMs.toInt())} · 点击继续",
+                                    color = playerSkin.muted,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = accent.primary.copy(alpha = 0.7f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    // 主操作：图标 + 文案，等距排布
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!isLive) {
+                            FocusAction(
+                                icon = Icons.Rounded.SwapHoriz,
+                                label = if (sourceCandidates.isNotEmpty()) {
+                                    "换源 ${sourceCandidates.size}"
+                                } else {
+                                    "换源"
+                                },
+                                onClick = onFindSources,
+                            )
+                        }
+                        FocusAction(
+                            icon = Icons.Rounded.Comment,
+                            label = if (danmakuEnabled) "弹幕开" else "弹幕关",
+                            active = danmakuEnabled,
+                            onClick = onToggleDanmaku,
+                        )
+                        FocusAction(
+                            icon = Icons.Rounded.Settings,
+                            label = "设置",
+                            onClick = onOpenSettings,
+                        )
+                    }
+
+                    // 换源候选
+                    if (sourceSearching || sourceCandidates.isNotEmpty()) {
+                        Spacer(Modifier.height(18.dp))
+                        Text(
+                            text = if (sourceSearching) "搜索源中…" else "可换源",
+                            color = playerSkin.text,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            itemsIndexed(sourceCandidates, key = { _, c -> "${c.siteKey}-${c.id}" }) { _, cand ->
+                                var focused by remember { mutableStateOf(false) }
+                                val shape = RoundedCornerShape(14.dp)
+                                Box(
+                                    Modifier
+                                        .scale(if (focused) 1.05f else 1f)
+                                        .clip(shape)
+                                        .background(
+                                            if (focused) playerSkin.surfaceAlt else playerSkin.surface,
+                                        )
+                                        .then(
+                                            if (focused) {
+                                                Modifier.border(1.4.dp, accent.primary.copy(alpha = 0.9f), shape)
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .onFocusChanged { focused = it.isFocused }
+                                        .clickable {
+                                            onSwitchSource(
+                                                cand,
+                                                currentEpisode?.name,
+                                                index,
+                                                player.currentPosition.coerceAtLeast(0L),
+                                            )
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            Modifier
+                                                .size(26.dp)
+                                                .clip(CircleShape)
+                                                .background(accent.primary.copy(alpha = 0.18f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = cand.siteName.take(1).ifBlank { "源" },
+                                                color = accent.primary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Column {
+                                            Text(text = cand.name, color = playerSkin.text, fontSize = 12.sp, maxLines = 1)
+                                            Text(text = cand.siteName, color = playerSkin.muted, fontSize = 10.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 线路切换（放在播放列表上方，即使只有一条线路也显示）
+                    if (groups.isNotEmpty()) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "线路",
+                                color = playerSkin.text,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (groups.size > 1) {
+                                Row(
+                                    Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { jumpToGroup((groupIndex + 1) % groups.size) }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "快捷换线",
+                                        color = accent.primary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.SwapHoriz,
+                                        contentDescription = null,
+                                        tint = accent.primary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            itemsIndexed(groups) { gIdx, name ->
+                                val selected = gIdx == groupIndex
+                                var focused by remember { mutableStateOf(false) }
+                                val shape = RoundedCornerShape(14.dp)
+                                Box(
+                                    Modifier
+                                        .scale(if (focused) 1.05f else 1f)
+                                        .clip(shape)
+                                        .background(
+                                            when {
+                                                selected -> accent.primary.copy(alpha = 0.18f)
+                                                focused -> playerSkin.surfaceAlt
+                                                else -> playerSkin.surface
+                                            },
+                                        )
+                                        .then(
+                                            if (focused || selected) {
+                                                Modifier.border(1.2.dp, accent.primary.copy(alpha = 0.9f), shape)
+                                            } else {
+                                                Modifier.border(1.dp, playerSkin.line, shape)
+                                            },
+                                        )
+                                        .onFocusChanged { focused = it.isFocused }
+                                        .clickable { jumpToGroup(gIdx) }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        text = name.ifBlank { "线路${gIdx + 1}" },
+                                        color = if (selected) accent.primary else playerSkin.muted,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                    }
+
+                    // ── 播放列表 ──────────────────────────────────
+                    Spacer(Modifier.height(22.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = buildString {
+                                append("播放列表  ·  共 ${episodes.size} 集")
+                                if (groups.size > 1) append("  ·  ${groups.size} 线路")
+                                if (episodes.isNotEmpty()) append("  ·  第 ${index + 1} 集")
+                            },
+                            color = playerSkin.text,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(playerSkin.surfaceAlt)
+                                .clickable { onToggleOrder() }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Text(
+                                text = if (episodesDescending) "倒序" else "正序",
+                                color = accent.primary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+
+                    // 剧集（4 列网格，支持正序/倒序）
+                    val displayOrder = if (episodesDescending) {
+                        episodes.indices.reversed().toList()
+                    } else {
+                        episodes.indices.toList()
+                    }
+                    val rows = (displayOrder.size + 3) / 4
+                    repeat(rows) { rowIdx ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            repeat(4) { colIdx ->
+                                val pos = rowIdx * 4 + colIdx
+                                if (pos < displayOrder.size) {
+                                    val idx = displayOrder[pos]
+                                    val ep = episodes[idx]
+                                    val selected = idx == index
+                                    val shape = RoundedCornerShape(12.dp)
+                                    val sessionProgress = sessionPositions[ep.name]
+                                    val resumeFraction = when {
+                                        // 当前集跟着播放进度实时走
+                                        idx == index && playDuration > 0 ->
+                                            (playPosition.toFloat() / playDuration).coerceIn(0f, 1f)
+                                        sessionProgress != null && sessionProgress.second > 0L ->
+                                            (sessionProgress.first.toFloat() / sessionProgress.second).coerceIn(0f, 1f)
+                                        else -> resumeSnapshot?.episodePositions?.get(ep.name)?.progress
+                                            ?: resumeSnapshot
+                                                ?.takeIf { it.episodeName == ep.name && it.durationMs > 0L }
+                                                ?.progress
+                                            ?: 0f
+                                    }
+                                    var focused by remember { mutableStateOf(false) }
+                                    val epBg = when {
+                                        selected -> accent.primary.copy(alpha = 0.18f)
+                                        focused -> playerSkin.surfaceAlt
+                                        else -> playerSkin.surface
+                                    }
+                                    Box(
+                                        Modifier
+                                            .weight(1f)
+                                            .scale(if (focused) 1.04f else 1f)
+                                            .clip(shape)
+                                            .background(epBg)
+                                            .then(
+                                                when {
+                                                    selected -> Modifier.border(
+                                                        1.2.dp,
+                                                        accent.primary.copy(alpha = 0.7f),
+                                                        shape,
+                                                    )
+                                                    focused -> Modifier.border(
+                                                        1.4.dp,
+                                                        accent.primary.copy(alpha = 0.9f),
+                                                        shape,
+                                                    )
+                                                    else -> Modifier.border(1.dp, playerSkin.line, shape)
+                                                },
+                                            )
+                                            .onFocusChanged { focused = it.isFocused }
+                                            .clickable { onSelectEpisode(idx) }
+                                            .padding(vertical = 11.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = ep.name,
+                                            color = if (selected) accent.primary else playerSkin.text,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                            maxLines = 1,
+                                        )
+                                        if (resumeFraction > 0.01f) {
+                                            Box(
+                                                Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .fillMaxWidth(resumeFraction)
+                                                    .height(2.dp)
+                                                    .background(accent.primary.copy(alpha = 0.85f)),
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
     }
 }
