@@ -17,7 +17,7 @@ object Util {
         "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
     @JvmField
-    val OKHTTP: String = "okhttp/5.5.1"
+    val OKHTTP: String = "okhttp/5.3.0"
 
     @JvmField
     val URL_SAFE: Int = Base64.DEFAULT or Base64.URL_SAFE or Base64.NO_WRAP

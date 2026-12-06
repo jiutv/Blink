@@ -96,7 +96,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.okhttp)
     implementation(libs.okhttp.dnsoverhttps)
-    implementation("com.squareup.okhttp3:logging-interceptor:5.5.1")
+    implementation("com.squareup.okhttp3:logging-interceptor:5.3.0")
     implementation(libs.quickjs.wrapper)
     implementation(libs.quickjs.wrapper.java)
     implementation(libs.jsoup)
