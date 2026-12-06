@@ -46,8 +46,11 @@ object LiveParser {
                 }
                 line.startsWith("#") -> Unit
                 line.contains("#genre#") -> {
-                    val name = line.substringBefore(',').trim()
-                    if (name.isNotBlank()) currentGroup = name
+                    val name = line.trim('|')
+                        .substringBefore('|')
+                        .substringBefore(',')
+                        .trim()
+                    if (name.isNotBlank() && name.any { it != '-' }) currentGroup = name
                 }
                 pending != null -> {
                     val item = pending!!
@@ -55,16 +58,18 @@ object LiveParser {
                     pending = null
                 }
                 else -> {
-                    val index = line.indexOf(',')
-                    if (index <= 0) return@forEach
-                    val name = line.substring(0, index).trim()
-                    val url = line.substring(index + 1).trim()
-                    if (name.isBlank() || !isStream(url)) return@forEach
+                    val split = splitLine(line) ?: return@forEach
+                    val name = split.first
+                    val urls = split.second.split('#')
+                        .map { it.trim() }
+                        .filter { isStream(it) }
+                    if (name.isBlank() || urls.isEmpty()) return@forEach
                     channels += LiveChannel(
                         name = name,
-                        url = url,
+                        url = urls.first(),
                         group = currentGroup,
                         artSeed = name.hashCode().and(0x7fffffff) % 97,
+                        urls = urls,
                     )
                 }
             }
@@ -195,6 +200,18 @@ object LiveParser {
         )
     }
 
+    /** 兼容 `名称,地址`、`|名称|地址|` 表格样式，以及 `名称|地址` 竖线样式。 */
+    private fun splitLine(line: String): Pair<String, String>? {
+        val normalized = if (line.startsWith("|")) line.trim('|') else line
+        val separator = if (normalized.contains('|')) '|' else ','
+        val index = normalized.indexOf(separator)
+        if (index <= 0) return null
+        val name = normalized.substring(0, index).trim()
+        val url = normalized.substring(index + 1).trim().trimEnd('|').trim()
+        if (name.isBlank() || url.isBlank()) return null
+        return name to url
+    }
+
     private fun isStream(url: String): Boolean =
         url.startsWith("http://", true) ||
             url.startsWith("https://", true) ||
@@ -202,7 +219,9 @@ object LiveParser {
             url.startsWith("rtsp://", true) ||
             url.startsWith("//") ||
             url.startsWith("rtp://", true) ||
-            url.startsWith("udp://", true)
+            url.startsWith("udp://", true) ||
+            url.startsWith("webview://", true) ||
+            url.startsWith("video://", true)
 
     private fun attribute(line: String, key: String): String? {
         val token = "$key=\""
