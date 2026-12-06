@@ -70,6 +70,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Comment
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -1676,6 +1677,12 @@ fun PlayerScreen(
                                     )
                                 }
                             }
+                            Spacer(Modifier.width(8.dp))
+                            ControlCircularButton(
+                                icon = Icons.Rounded.Settings,
+                                contentDesc = "设置",
+                                onClick = { touchControls(); settingsOpen = true },
+                            )
                         }
                     }
 
@@ -1738,6 +1745,7 @@ fun PlayerScreen(
                             onToggleFullscreen = { toggleFullscreen() },
                             showExitIcon = fullscreen,
                             onOpenSettings = { touchControls(); settingsOpen = true },
+                            showSettings = false,
                         )
                     }
                 }
@@ -1986,14 +1994,15 @@ fun PlayerScreen(
                             )
                         }
                         FocusAction(
-                            icon = Icons.Rounded.Settings,
-                            label = "设置",
+                            icon = Icons.Rounded.Comment,
+                            label = "弹幕",
+                            active = danmakuEnabled,
                             onClick = { settingsOpen = true },
                         )
                         FocusAction(
-                            icon = Icons.Rounded.Fullscreen,
-                            label = "全屏",
-                            onClick = { toggleFullscreen() },
+                            icon = Icons.Rounded.Settings,
+                            label = "设置",
+                            onClick = { settingsOpen = true },
                         )
                     }
 
@@ -3244,6 +3253,7 @@ private fun PlayerControlBar(
     onOpenEpisodes: (() -> Unit)? = null,
     onToggleFullscreen: (() -> Unit)? = null,
     onOpenSettings: () -> Unit,
+    showSettings: Boolean = true,
     showWhenLocked: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -3472,11 +3482,13 @@ private fun PlayerControlBar(
                     onClick = toggle,
                 )
             }
-            ControlCircularButton(
-                icon = Icons.Rounded.Settings,
-                contentDesc = "设置",
-                onClick = onOpenSettings,
-            )
+            if (showSettings) {
+                ControlCircularButton(
+                    icon = Icons.Rounded.Settings,
+                    contentDesc = "设置",
+                    onClick = onOpenSettings,
+                )
+            }
         }
     }
 }
