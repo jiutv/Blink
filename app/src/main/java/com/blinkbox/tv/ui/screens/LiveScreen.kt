@@ -192,6 +192,26 @@ fun LiveScreen(
     val currentProgram = selected?.let { channel ->
         programs[channelKey(channel)]?.firstOrNull { it.isLive(now) }
     }
+    val baseWebChannels = remember(groups) {
+        groups.asSequence()
+            .flatMap { it.channels.asSequence() }
+            .filter { it.isWebViewLive() }
+            .distinctBy { it.name to it.url }
+            .toList()
+    }
+    val webChannels = remember(baseWebChannels, selected?.url) {
+        val current = selected
+        if (current != null && current.isWebViewLive() &&
+            baseWebChannels.none { it.url == current.url && it.name == current.name }
+        ) {
+            baseWebChannels + current
+        } else {
+            baseWebChannels
+        }
+    }
+    val webIndex = webChannels.indexOfFirst {
+        it.url == selected?.url && it.name == selected?.name
+    }.coerceAtLeast(0)
 
     val colors = BlinkTheme.colors
     HideStatusBar()
@@ -213,6 +233,8 @@ fun LiveScreen(
                         playbackSpeed = playbackSpeed,
                         paused = paused,
                         webReloadSignal = webReloadSignal,
+                        webChannels = webChannels,
+                        webIndex = webIndex,
                         nowMs = now,
                         onBack = onBack,
                         onTogglePause = { paused = !paused },
@@ -548,6 +570,8 @@ private fun LivePlayerCard(
     playbackSpeed: Float,
     paused: Boolean,
     webReloadSignal: Int,
+    webChannels: List<LiveChannel>,
+    webIndex: Int,
     nowMs: Long,
     onBack: () -> Unit,
     onTogglePause: () -> Unit,
@@ -574,8 +598,8 @@ private fun LivePlayerCard(
         }
         if (channel.isWebViewLive()) {
             WebViewLiveScreen(
-                channels = listOf(channel),
-                initialIndex = 0,
+                channels = webChannels.ifEmpty { listOf(channel) },
+                initialIndex = webIndex,
                 onBack = {},
                 modifier = Modifier.fillMaxSize(),
                 embedded = true,

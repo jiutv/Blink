@@ -105,11 +105,17 @@ fun WebViewLiveScreen(
     }
 
     val context = LocalContext.current
-    val controller = remember(channels, initialIndex) {
+    val controller = remember(channels) {
         WebViewLiveController(context, channels, initialIndex)
     }
     val accent = LocalAccent.current
     val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(controller, initialIndex) {
+        if (initialIndex != controller.currentIndex) {
+            controller.selectIndex(initialIndex)
+        }
+    }
 
     LaunchedEffect(controller, videoScale, playbackSpeed) {
         controller.setVideoScale(videoScale)
@@ -520,9 +526,6 @@ private class WebViewLiveController(
         }
 
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
-        // 内置网页沙箱可能缓存过 m.yangshipin.cn 的移动版跳转，这里清一次，
-        // 避免桌面 UA 仍然命中旧的 302 缓存。
-        view.clearCache(true)
         view.addJavascriptInterface(Bridge(), "TvboxWebLive")
         view.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -676,6 +679,13 @@ private class WebViewLiveController(
         if (channels.isEmpty()) return
         listSelection = index.coerceIn(0, channels.lastIndex)
         switchTo(listSelection)
+    }
+
+    fun selectIndex(index: Int) {
+        if (channels.isEmpty()) return
+        val target = index.coerceIn(0, channels.lastIndex)
+        if (target == currentIndex) return
+        switchTo(target)
     }
 
     fun retry() {
