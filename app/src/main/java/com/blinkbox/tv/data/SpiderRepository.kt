@@ -160,7 +160,11 @@ class SpiderRepository(
     /** JAR 的 danmaku 字段可能是字符串 URL，也可能是 `[{name,url}]` 数组，取第一个可用地址。 */
     private fun parseDanmakuUrl(element: JsonElement?): String? = when (element) {
         is JsonPrimitive -> element.contentOrNull?.trim()
-            ?.takeIf { it.isNotBlank() && !it.equals("true", ignoreCase = true) }
+            ?.takeIf {
+                it.isNotBlank() &&
+                    !it.equals("true", ignoreCase = true) &&
+                    !it.equals("false", ignoreCase = true)
+            }
         is JsonArray -> element.mapNotNull { item ->
             when (item) {
                 is JsonObject -> item.str("url")
@@ -296,7 +300,11 @@ class SpiderRepository(
             api = site.api,
             extend = site.ext.orEmpty(),
             action = action,
-            configure = configure,
+            configure = {
+                // 缺少 siteKey 时 :spider 进程无法建立按站点的缓存目录，JAR 会直接初始化失败
+                putString(SpiderProtocol.KEY_SITE_KEY, site.key)
+                configure()
+            },
         ).onFailure {
             val msg = it.message.orEmpty()
             when {

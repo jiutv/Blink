@@ -76,12 +76,14 @@ fun DanmakuOverlay(
         val laneCount = max(1, (height / laneHeight).toInt())
         val duration = (SCROLL_DURATION_MS / speed.coerceIn(0.25f, 4f)).toLong().coerceAtLeast(500L)
         val position = framePosition
-        val windowStart = position - STATIC_DURATION_MS - 1
+        val windowStart = position - max(STATIC_DURATION_MS, duration) - 1
         val windowEnd = position + duration
 
         var index = lowerBound(sorted, windowStart)
-        var laneSeed = 0
+        // 固定弹幕（顶部/底部）最多占屏幕 1/3 高度，避免盖满画面
+        val staticLanes = max(1, laneCount / 3)
         while (index < sorted.size && sorted[index].timeMs <= windowEnd) {
+            val absoluteIndex = index
             val item = sorted[index]
             index++
             val elapsed = position - item.timeMs
@@ -95,25 +97,46 @@ fun DanmakuOverlay(
             val textHeight = layout.size.height.toFloat()
             val color = Color(item.color or 0xFF000000.toInt())
             when (item.mode) {
-                4, 5 -> {
+                5 -> {
+                    // 顶部固定
                     if (elapsed > STATIC_DURATION_MS) continue
                     val fade = alpha * (1f - elapsed.toFloat() / STATIC_DURATION_MS)
+                    val lane = absoluteIndex % staticLanes
                     drawText(
                         textLayoutResult = layout,
                         color = color,
-                        topLeft = Offset((width - textWidth) / 2f, 10f),
+                        topLeft = Offset((width - textWidth) / 2f, 10f + lane * laneHeight),
+                        alpha = fade,
+                    )
+                }
+
+                4 -> {
+                    // 底部固定
+                    if (elapsed > STATIC_DURATION_MS) continue
+                    val fade = alpha * (1f - elapsed.toFloat() / STATIC_DURATION_MS)
+                    val lane = absoluteIndex % staticLanes
+                    drawText(
+                        textLayoutResult = layout,
+                        color = color,
+                        topLeft = Offset(
+                            (width - textWidth) / 2f,
+                            height - textHeight - 14f - lane * laneHeight,
+                        ),
                         alpha = fade,
                     )
                 }
 
                 6 -> {
-                    if (elapsed > STATIC_DURATION_MS) continue
-                    val fade = alpha * (1f - elapsed.toFloat() / STATIC_DURATION_MS)
+                    // 逆向滚动：从左往右
+                    if (elapsed > duration) continue
+                    val progress = elapsed.toFloat() / duration
+                    val x = -textWidth + progress * (width + textWidth)
+                    val lane = absoluteIndex % laneCount
                     drawText(
                         textLayoutResult = layout,
                         color = color,
-                        topLeft = Offset((width - textWidth) / 2f, height - textHeight - 14f),
-                        alpha = fade,
+                        topLeft = Offset(x, 10f + lane * laneHeight),
+                        alpha = alpha,
                     )
                 }
 
@@ -122,8 +145,8 @@ fun DanmakuOverlay(
                     val progress = elapsed.toFloat() / duration
                     val x = width - progress * (width + textWidth)
                     if (x + textWidth < 0f) continue
-                    // 简单分轨：按可见顺序轮转，避免全部挤在同一行
-                    val lane = laneSeed++ % laneCount
+                    // 按弹幕在列表中的固定下标分轨：同一条弹幕每帧都不会跳轨
+                    val lane = absoluteIndex % laneCount
                     val y = 10f + lane * laneHeight
                     drawText(
                         textLayoutResult = layout,

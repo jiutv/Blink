@@ -352,7 +352,7 @@ fun PlayerScreen(
     }
     var danmakuEnabled by remember { mutableStateOf(danmakuPrefs.getBoolean("enabled", true)) }
     var danmakuSize by remember { mutableFloatStateOf(danmakuPrefs.getFloat("size", 18f)) }
-    var danmakuAlpha by remember { mutableFloatStateOf(danmakuPrefs.getFloat("alpha", 0.9f)) }
+    var danmakuAlpha by remember { mutableFloatStateOf(danmakuPrefs.getFloat("alpha", 0.95f)) }
     var danmakuSpeed by remember { mutableFloatStateOf(danmakuPrefs.getFloat("speed", 1f)) }
     var danmakuItems by remember { mutableStateOf<List<DanmakuItem>>(emptyList()) }
     val danmakuUrl = remember(activeSource?.danmakuUrl, danmakuTemplate, item.name, index, episodes) {
@@ -363,10 +363,10 @@ fun PlayerScreen(
         }
     }
     LaunchedEffect(danmakuUrl) {
-        danmakuItems = if (danmakuUrl.isNullOrBlank()) {
-            emptyList()
-        } else {
-            DanmakuLoader.load(danmakuUrl).getOrDefault(emptyList())
+        // 切集/换源时先清掉上一集的弹幕，避免新数据回来前串台
+        danmakuItems = emptyList()
+        if (!danmakuUrl.isNullOrBlank()) {
+            danmakuItems = DanmakuLoader.load(danmakuUrl).getOrDefault(emptyList())
         }
     }
     // 跳过片头/片尾（秒），0 = 关闭；轻量持久化，重进播放器仍生效
