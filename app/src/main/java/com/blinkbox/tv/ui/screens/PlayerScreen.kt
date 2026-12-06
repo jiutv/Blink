@@ -99,6 +99,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
@@ -141,6 +142,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -178,6 +180,8 @@ import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.HistoryEntry
 import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
+import com.blinkbox.tv.cast.DlnaCast
+import com.blinkbox.tv.cast.DlnaDevice
 import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.PlaybackTimeshift
 import com.blinkbox.tv.ui.theme.AccentPalette
@@ -347,6 +351,9 @@ fun PlayerScreen(
     var externalSubtitle by remember { mutableStateOf<Uri?>(null) }
     var externalSubtitleName by remember { mutableStateOf("") }
     var activeSource by remember { mutableStateOf<PlaybackSource?>(null) }
+    var castOpen by remember { mutableStateOf(false) }
+    var castScanning by remember { mutableStateOf(false) }
+    var castDevices by remember { mutableStateOf<List<DlnaDevice>>(emptyList()) }
     // 弹幕：开关与样式轻量持久化；地址优先用 JAR 返回，缺省回落到配置模板
     val danmakuPrefs = remember {
         context.getSharedPreferences("blinkbox_danmaku", Context.MODE_PRIVATE)
@@ -356,6 +363,14 @@ fun PlayerScreen(
     var danmakuAlpha by remember { mutableFloatStateOf(danmakuPrefs.getFloat("alpha", 0.95f)) }
     var danmakuSpeed by remember { mutableFloatStateOf(danmakuPrefs.getFloat("speed", 1f)) }
     var danmakuItems by remember { mutableStateOf<List<DanmakuItem>>(emptyList()) }
+    LaunchedEffect(castOpen) {
+        if (castOpen) {
+            castScanning = true
+            castDevices = emptyList()
+            castDevices = DlnaCast.discover(context)
+            castScanning = false
+        }
+    }
     val danmakuUrl = remember(activeSource?.danmakuUrl, danmakuTemplate, item.name, index, episodes) {
         val raw = activeSource?.danmakuUrl?.takeIf { it.isNotBlank() }
             ?: danmakuTemplate?.takeIf { it.isNotBlank() }
@@ -1801,10 +1816,47 @@ fun PlayerScreen(
                             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
                         }
                     },
+                    onOpenCast = { castOpen = true },
                     onOpenSettings = { settingsOpen = true },
                     onToggleOrder = { episodesDescending = !episodesDescending },
                     onSelectEpisode = { idx -> resumeDismissed = true; index = idx },
                 )
+
+                if (castOpen) {
+                    CastDialog(
+                        devices = castDevices,
+                        scanning = castScanning,
+                        onDismiss = { castOpen = false },
+                        onRefresh = {
+                            scope.launch {
+                                castScanning = true
+                                castDevices = emptyList()
+                                castDevices = DlnaCast.discover(context)
+                                castScanning = false
+                            }
+                        },
+                        onSelect = { device ->
+                            val url = activeSource?.url.orEmpty()
+                            if (url.isBlank() || url.contains("127.0.0.1") || url.contains("localhost")) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "当前是本地代理地址，无法投屏",
+                                    android.widget.Toast.LENGTH_LONG,
+                                ).show()
+                            } else {
+                                scope.launch {
+                                    val message = DlnaCast.play(device, url, item.name)
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        message,
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                    castOpen = false
+                                }
+                            }
+                        },
+                    )
+                }
             }
 
         // 详情面板：与设置面板同样的弹出方式，但只在播放器下方区域展开
@@ -3009,13 +3061,6 @@ private fun PlayerControlBar(
             }
             Spacer(Modifier.width(4.dp))
 
-            onOpenEpisodes?.let { open ->
-                ControlCircularButton(
-                    icon = Icons.Rounded.PlaylistPlay,
-                    contentDesc = "选集",
-                    onClick = open,
-                )
-            }
             onToggleFullscreen?.let { toggle ->
                 ControlCircularButton(
                     icon = if (showExitIcon) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
@@ -4298,6 +4343,7 @@ private fun PlayerDetailColumn(
     onDismissResume: () -> Unit,
     onResumeEpisode: (Int, Long) -> Unit,
     onToggleDanmaku: () -> Unit,
+    onOpenCast: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleOrder: () -> Unit,
     onSelectEpisode: (Int) -> Unit,
@@ -4541,6 +4587,11 @@ private fun PlayerDetailColumn(
                             label = if (danmakuEnabled) "弹幕开" else "弹幕关",
                             active = danmakuEnabled,
                             onClick = onToggleDanmaku,
+                        )
+                        FocusAction(
+                            icon = Icons.Rounded.Cast,
+                            label = "投屏",
+                            onClick = onOpenCast,
                         )
                         FocusAction(
                             icon = Icons.Rounded.Settings,
@@ -4812,5 +4863,79 @@ private fun PlayerDetailColumn(
                         }
                         Spacer(Modifier.height(8.dp))
                     }
+    }
+}
+
+@Composable
+private fun CastDialog(
+    devices: List<DlnaDevice>,
+    scanning: Boolean,
+    onDismiss: () -> Unit,
+    onRefresh: () -> Unit,
+    onSelect: (DlnaDevice) -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .widthIn(min = 280.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xFF241D19))
+                .padding(20.dp),
+        ) {
+            Text(
+                text = "投屏到设备",
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = if (scanning) "正在搜索同一 WiFi 下的设备…" else "请确保电视与手机在同一 WiFi",
+                color = Color.White.copy(alpha = 0.55f),
+                fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            if (devices.isEmpty() && !scanning) {
+                Text(
+                    text = "未发现可投屏设备",
+                    color = Color.White.copy(alpha = 0.45f),
+                    fontSize = 13.sp,
+                )
+            } else {
+                Column(
+                    Modifier
+                        .height(240.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    devices.forEach { device ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSelect(device) }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tv,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.8f),
+                            )
+                            Text(
+                                text = device.name,
+                                color = Color.White.copy(alpha = 0.9f),
+                                fontSize = 14.sp,
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onRefresh, enabled = !scanning) { Text("重新搜索") }
+                TextButton(onClick = onDismiss) { Text("关闭") }
+            }
+        }
     }
 }
