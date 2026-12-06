@@ -30,16 +30,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+          packages: "platform-tools platforms;android-37 build-tools;37.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -110,14 +110,18 @@ jobs:
           KEY_PASSWORD: blinkbox123
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease \
+          ./gradlew --no-daemon assembleLeanbackRelease \
             -PversionName="${{ steps.version.outputs.name }}" \
             -PversionCode="${{ steps.version.outputs.code }}"
 
       - name: Collect APK
         run: |
+          set -euo pipefail
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/BlinkBox-${{ steps.version.outputs.name }}.apk"
+          for apk in app/build/outputs/apk/leanback/release/*.apk; do
+            name="$(basename "$apk" .apk)"
+            cp "$apk" "dist/BlinkBox-${{ steps.version.outputs.name }}-${name#leanback-}.apk"
+          done
           ls -lh dist
 
       - name: Upload artifact
@@ -133,13 +137,12 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v${{ steps.version.outputs.name }}"
-          APK="dist/BlinkBox-${{ steps.version.outputs.name }}.apk"
           if gh release view "$TAG" --json tagName >/dev/null 2>&1; then
             echo "Tag $TAG already exists; appending APK."
-            gh release upload "$TAG" "$APK" --clobber || echo "(upload skipped)"
+            gh release upload "$TAG" dist/*.apk --clobber || echo "(upload skipped)"
           else
             gh release create "$TAG" \
-              "$APK#BlinkBox $TAG APK" \
+              dist/*.apk \
               --target main \
               --title "BlinkBox $TAG" \
               --notes "BlinkBox Android TV 自动构建 · 版本 $TAG (versionCode ${{ steps.version.outputs.code }}) · 提交 ${{ github.sha }} · 下载 APK 后侧载到 Android TV / 手机即可安装。"
