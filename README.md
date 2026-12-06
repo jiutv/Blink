@@ -1,68 +1,158 @@
-# 影視TV
+# BlinkBox
 
-適用於 Android TV 與手機的影音應用程式，整合媒體瀏覽與播放體驗，並支援外部配置與 [CatVod](https://github.com/CatVodTVOfficial/CatVodTVJarLoader) Spider 介面擴充。
+一个原生 Android 影视聚合客户端：支持 TVBox 标准配置接口、多源配置管理、点播/直播、JS/JAR 蜘蛛、网页嗅探与 m3u8 去广。
 
-**App 本身不內建或提供任何內容來源。** 外部內容需自行配置，也可開啟本地媒體檔案或推送媒體網址。
+> 本项目不提供、不内置任何音视频内容，所有内容均来自你自行配置的第三方接口。仅供学习与技术交流使用。
 
-[使用與開發指南](https://fongmi.github.io/TV/) · [討論群組](https://t.me/fongmi_official)
+## 功能
 
-## 開始使用
+### 配置与源管理
+- **多源配置管理**：点播源 / 直播源分开管理，每个源可单独启用、编辑、删除、新增
+- 多源自动合并：所有启用的点播源合并站点、解析、规则与 hosts；直播源合并频道分组，同 key 后者覆盖前者
+- 兼容 TVBox 标准 JSON 配置（`sites` / `lives` / `parses` / `flags` / `spider` 等）
+- 旧版单仓 `configUrl` 会自动迁移为第一个点播源，升级无感
+- 加载失败保留上一份可用配置，支持一键回滚
+- 首页推荐、分类、详情、搜索、播放全链路走配置接口
+- JS 蜘蛛：QuickJS 引擎，内置 `cat.js`、`cheerio`、`crypto-js` 等常用库
+- JAR 蜘蛛：运行在独立 `:spider` 进程，带看门狗与超时保护，崩溃不影响主进程
+- 网页源：WebView 嗅探（拦截 m3u8/mp4 请求）+ 可配置嗅探规则
+- 站源健康度记录，连续失败会提示切换片源
 
-1. 安裝適合裝置的 APK：`leanback` 為電視版，`mobile` 為手機版；依 Android 系統支援的 ABI 選擇 `arm64-v8a` 或 `armeabi-v7a`。最低需求為 Android 7.0（API 24）。
-2. 在設定中加入自己的配置，格式與欄位見[配置範例](https://fongmi.github.io/TV/config/#examples)。
-3. 也可從系統檔案管理員開啟媒體檔案，或透過推送入口播放媒體網址。
+### 主题与界面
+- **全局主题**：自动 / 浅色 / 深色，主页、分类、搜索、直播、记录、设置等所有页面统一跟随
+- 浅色为 AVBox 风格「云金暖棕」：米棕底 + 暖白卡片 + 深棕文字，深色为同色系暖黑
+- 支持自定义壁纸，浅色下自动叠加可读性蒙层，文字不会被壁纸淹没
+- 12 套预设强调色 + 自定义色相 / 同色 / 类似色 / 互补色 / 三角色
+- 毛玻璃面板、环境动效可调
+- 手机 / 平板自适应
 
-## 主要功能
+### 点播
+- 分类浏览，支持接口下发的多维筛选（地区 / 年份 / 类型等），选择后自动重载
+- 多线路、多剧集切换，自动连播、跳过片头片尾（按配置）
+- 播放记录、收藏、续播、搜索历史
+- 播放失败自动换源 / 手动换源
 
-- **播放**：Media3／ExoPlayer、mpv、硬解與 FFmpeg 軟解；字幕、彈幕、音軌、倍速與片頭／片尾跳過。
-- **瀏覽與管理**：分類篩選、搜尋、播放記錄、收藏與無痕模式。
-- **播放清單**：M3U／TXT／JSON 格式、清單分組與 XMLTV 節目資訊。
-- **操作**：電視遙控器、手機手勢、畫中畫與背景音訊。
-- **互通**：DLNA 投放／接收、Android Auto、本地 HTTP 控制與裝置同步。
+### 直播
+- M3U、TXT（`分组,#genre#`）两种主流格式，支持 XMLTV 节目单
+- 频道收藏、分组浏览、当前/下一节目展示
+- 多线路频道（`urls` 数组）在播放页直接切换线路
+- 频道级 `ua` / `header`，兼容 M3U 的 `http-user-agent`、`http-referrer`
 
-實際能力依配置、媒體、播放引擎與裝置而異；本地 HTTP API 僅供可信任區域網路使用，不要直接轉發到公網。
+### 播放器
+- Media3 / ExoPlayer，支持 HLS / DASH / RTSP / RTMP、多音轨、字幕选择、倍速、画面比例
+- FFmpeg 软解扩展，兼容更多编码格式
+- 手势控制（亮度 / 音量 / 进度）、画中画、后台播放
+- OkHttp 数据源，支持自定义 Header 与 `MOBILE_UA` / `PC_UA` 占位符解析
 
-## 開發文件
+### 去广
+- m3u8 净化：本地 HTTP 代理重写播放列表，按规则剔除广告分片，播放器无感知
 
-| 文件 | 內容 |
+## 下载安装
+
+前往 [Releases](https://github.com/jiutv/BlinkBox/releases) 下载最新 `BlinkBox-vX.Y.Z.apk` 安装即可。
+
+- 最低系统：Android 6.0（API 23）
+- 目标系统：Android 15（API 35）
+- 编译版本：compileSdk 36
+
+首次启动后进入「设置 → 配置管理」，点右上角 `+` 添加配置源：
+
+- **点播源**：TVBox 标准 JSON 地址，例如 `https://example.com/tvbox/config.json`
+- **直播源**：M3U / TXT 频道地址，或包含 `lives` 字段的配置
+
+可以添加多个源并分别开关，保存后自动加载并合并所有已启用的源。
+
+## 配置说明
+
+使用 TVBox 生态通用的 JSON 配置，主要字段：
+
+| 字段 | 说明 |
 | --- | --- |
-| [App 功能](https://fongmi.github.io/TV/features/) | 操作與功能介紹 |
-| [配置字典](https://fongmi.github.io/TV/config/) | 配置欄位、網路設定與 JSON 範例 |
-| [擴充介接](https://fongmi.github.io/TV/spider/) | Java／Python／JavaScript 範例、方法與回傳格式 |
-| [本地 API](https://fongmi.github.io/TV/local/) | 播放控制、推送、檔案與同步端點 |
-| [網站維護](website/README.md) | 靜態網站建置與 GitHub Pages 發布 |
+| `sites` | 站点列表，`type` 0/1 为 JSON/XML 接口，`type` 4 为带 `ext` 的接口，`type` 3 为 JS 蜘蛛 |
+| `lives` | 直播源，支持 M3U / TXT 地址或 spider |
+| `parses` | 解析器列表 |
+| `flags` | 播放器、广告规则等标记 |
+| `wallpaper` | 启动背景 |
+| `spider` | JAR 蜘蛛地址 |
+| `hosts` / `doh` | 域名映射与 DoH 解析 |
+| `ads` / `rules` | m3u8 去广与嗅探规则 |
 
-`app/src/main/` 為共用邏輯，`app/src/leanback/`、`app/src/mobile/` 為各自的 UI。模組清單見 [settings.gradle](settings.gradle)，SDK 與依賴版本見 [libs.versions.toml](gradle/libs.versions.toml)。
+分类接口返回的 `filters` 会自动渲染为筛选条；筛选值按 TVBox 约定通过 `f`（type 0/1）或 `ext`（type 4）回传。
 
-## Windows 建置
+### 多源合并规则
 
-先準備以下環境與檔案：
+- 仅加载标记为「启用」且 URL 非空的源，按添加顺序加载
+- 点播源：`sites` 按站点 key、`parses` 按名称合并，后加载的覆盖先加载的同 key
+- 直播源：`lives` 按分组名合并
+- `hosts` / `ads` / `rules` / `doh` / `proxy` 取并集，`headers` 后加载的覆盖先加载的
+- 单个源失败只会跳过该源，不影响其他源；全部失败时保留上一份可用配置
 
-- **JDK 21、Android SDK、Python 3.10**。SDK 平台版本依 `compileSdk` 設定；Python 可用 `py -3.10 --version` 確認，找不到時在 [chaquo/build.gradle](chaquo/build.gradle) 的 Python 區塊設定 `buildPython`。
-- **配套 AAR**：放入 `app/libs/`。`lib-*.aar` 未納入 Git，單純 clone 不包含完整播放器依賴。
-- **自己的簽章檔與 `local.properties`**：在儲存庫根目錄建立下列設定，將所有範例值替換成自己的資料。
+## 自行构建
 
-```properties
-sdk.dir=C:/Android/Sdk
-storeFile=C:/keys/yingshi-tv.jks
-keyAlias=your-key-alias
-storePassword=your-keystore-password
+环境要求：JDK 17、Android SDK 36。
+
+```bash
+# Debug
+./gradlew :app:assembleDebug
+
+# Release（需签名）
+KEYSTORE_PATH=/path/to/release.jks \
+KEYSTORE_PASSWORD=****** \
+KEY_ALIAS=blinkbox \
+KEY_PASSWORD=****** \
+./gradlew :app:assembleRelease
 ```
 
-金鑰密碼與 keystore 密碼共用 `storePassword`；不要提交簽章檔或真實密碼。
+产物位于 `app/build/outputs/apk/`。
 
-在儲存庫根目錄以 PowerShell 執行：
+签名也可直接把 keystore 放到 `keystore/blinkbox-release.jks`，默认口令见 `app/build.gradle.kts`（仅用于本地调试，请自行替换）。
 
-```powershell
-# 電視版
-.\gradlew.bat :app:assembleLeanbackRelease
+## 持续集成
 
-# 手機版
-.\gradlew.bat :app:assembleMobileRelease
+推送到 `main` 后 GitHub Actions（`.github/workflows/release.yml`）会自动：
+
+1. 用 JDK 17 构建签名 Release APK
+2. 按三位独立 0–9 进位规则递增版本号并打 tag（`1.0.9 → 1.1.0`，`1.9.9 → 2.0.0`）
+3. 创建 GitHub Release 并上传 APK
+
+也可以在 Actions 页面手动 `Run workflow`，通过 `versionName` / `versionCode` 输入框指定版本。
+
+## 技术栈
+
+- Kotlin + Jetpack Compose + Material3
+- Media3 / ExoPlayer（HLS、DASH、RTSP、RTMP、FFmpeg 解码）
+- OkHttp + DNS over HTTPS
+- QuickJS（JS 蜘蛛）、Jsoup
+- NanoHTTPD（本地 m3u8 代理）
+- kotlinx.serialization、DataStore
+- Coil（图片加载）、Haze（毛玻璃）
+
+## 目录结构
+
+```
+app/src/main/java/com/blinkbox/tv/
+├── data/      # 配置解析与多源合并、TVBox API、直播、播放地址解析、m3u8 净化
+├── model/     # 数据模型（AppSettings / ConfigSource / 媒体条目等）
+├── spider/    # JS / JAR 蜘蛛，独立 :spider 进程
+└── ui/        # Compose 界面与 ViewModel
+    ├── screens/   # 主页、分类、搜索、直播、记录、设置、配置管理、播放页
+    ├── components/ # 顶栏、媒体卡片、毛玻璃背景等
+    └── theme/     # 全局浅色/深色色板与强调色
 ```
 
-APK 按 ABI 分包並輸出至 `Release/apk/`。簽章不同的 APK 不能直接覆蓋既有安裝。網站位於 `website/`，可獨立建置，不需編譯 Android App。
+## 已知限制
 
-## Star History
+- 暂未接入 TMDB 元数据，只提供点播与直播
+- Python 源（Chaquopy）暂未支持
+- 直播回看（catchup）仅解析字段，尚未提供节目单选择入口
+- 配置暂不支持定时静默刷新
 
-[![Star History Chart](https://api.star-history.com/svg?repos=FongMi/TV&type=Date)](https://www.star-history.com/#FongMi/TV&Date)
+## 免责声明
+
+本项目仅提供播放与管理工具，不存储、不传播任何影视资源。所有内容均来自用户自行添加的第三方接口，开发者不对内容的合法性、准确性与可用性负责。请在国家法律法规允许的范围内使用，因使用本软件产生的一切后果由使用者自行承担。
+
+## 开源协议
+
+本项目基于 [GNU General Public License v3.0](LICENSE) 发布。
+
+部分解析逻辑与思路参考 / 移植自 TVBox 生态的开源项目（同样采用 GPL-3.0），在此致谢。
