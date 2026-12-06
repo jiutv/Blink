@@ -405,9 +405,10 @@ fun BlinkBoxRoot(
                 val contentModifier = Modifier
                     .fillMaxSize()
                     .padding(
-                        top = if (isHome) 0.dp else 36.dp,
+                        top = if (isHome || current is Screen.Live) 0.dp else 36.dp,
                         bottom = when {
                             isHome -> 0.dp
+                            current is Screen.Live -> 0.dp
                             current is Screen.Search -> 24.dp
                             isSubPage -> 24.dp
                             else -> 68.dp
@@ -463,6 +464,7 @@ fun BlinkBoxRoot(
                         onToggleFavorite = { vm.toggleLiveFavorite(it) },
                         initialChannel = lastLiveChannel,
                         onChannelSelected = { lastLiveChannel = it },
+                        onOpenConfig = { push(Screen.ConfigManagement) },
                         onFullscreen = { selected ->
                             val group = state.liveGroups.firstOrNull { group ->
                                 group.channels.any {
@@ -578,7 +580,6 @@ fun BlinkBoxRoot(
         // 搜索页隐藏底部导航，让结果区占满
         val currentTab = when (current) {
             Screen.Home -> NavTab.Home
-            Screen.Live -> NavTab.Live
             Screen.Library -> NavTab.Library
             Screen.Settings -> NavTab.Settings
             Screen.ConfigManagement -> NavTab.Settings

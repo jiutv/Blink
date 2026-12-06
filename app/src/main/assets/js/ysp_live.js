@@ -1,6 +1,8 @@
 (function () {
   if (window.__bbLiveInstalled) return;
   window.__bbLiveInstalled = 1;
+  window.__bbFit = window.__bbFit || "contain";
+  window.__bbSpeed = window.__bbSpeed || 1;
 
   var BOX_ATTR = "data-bb-box";
   var CSS_ID = "bb-live-css";
@@ -67,7 +69,7 @@
       ".video-js .vjs-text-track-display,.video-js .vjs-error-display," +
       ".video-js .vjs-modal-dialog,.video-js .vjs-resize-manager" +
       "{display:none!important;visibility:hidden!important;pointer-events:none!important}" +
-      "video{object-fit:contain!important;object-position:center center!important;" +
+      "video{object-fit:" + (window.__bbFit || "contain") + "!important;object-position:center center!important;" +
       "transform:none!important;zoom:1!important;background:#000!important}" +
       "video::-webkit-media-controls{display:none!important}";
     head.appendChild(style);
@@ -196,7 +198,7 @@
       "width:" + s.w + "px!important;height:" + s.h + "px!important;" +
       "max-width:none!important;max-height:none!important;min-width:0!important;min-height:0!important;" +
       "margin:0!important;padding:0!important;border:none!important;" +
-      "object-fit:contain!important;object-position:center center!important;" +
+      "object-fit:" + (window.__bbFit || "contain") + "!important;object-position:center center!important;" +
       "z-index:9998!important;background:#000!important;transform:none!important;zoom:1!important";
   }
 
@@ -229,7 +231,7 @@
       "width:100%!important;height:100%!important;" +
       "max-width:100%!important;max-height:100%!important;min-width:0!important;min-height:0!important;" +
       "margin:0!important;padding:0!important;border:none!important;" +
-      "object-fit:contain!important;object-position:center center!important;" +
+      "object-fit:" + (window.__bbFit || "contain") + "!important;object-position:center center!important;" +
       "transform:none!important;zoom:1!important;background:#000!important";
   }
 
@@ -272,10 +274,39 @@
     } else {
       pinVideo(v, s);
     }
+    applyPlayback(v);
 
     window.__bbLayoutReady = !needNew;
     return true;
   }
+
+  function applyPlayback(v) {
+    if (!v) return;
+    try {
+      v.style.setProperty("object-fit", window.__bbFit || "contain", "important");
+      v.playbackRate = window.__bbSpeed || 1;
+    } catch (e) {}
+  }
+
+  window.__tvboxSetScale = function (mode) {
+    window.__bbFit = mode === "cover" ? "cover" : mode === "fill" ? "fill" : "contain";
+    var v = videoEl();
+    if (v) fillVideo(v);
+    layout();
+  };
+
+  window.__tvboxSetSpeed = function (speed) {
+    var value = parseFloat(speed);
+    if (!isFinite(value) || value <= 0) value = 1;
+    window.__bbSpeed = value;
+    var v = videoEl();
+    if (v) {
+      try {
+        v.playbackRate = value;
+        v.defaultPlaybackRate = value;
+      } catch (e) {}
+    }
+  };
 
   function layout() {
     if (laying) return !!window.__bbLayoutReady;

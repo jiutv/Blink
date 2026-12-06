@@ -1,5 +1,6 @@
 package com.blinkbox.tv.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,14 +15,21 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,23 +54,18 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.blinkbox.tv.model.EpgProgram
 import com.blinkbox.tv.model.LiveChannel
 import com.blinkbox.tv.model.LiveGroup
+import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.theme.LocalAccent
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-private val LiveBg = Color(0xFF0B0B0D)
-private val LivePanel = Color(0xFF17171B)
-private val LiveSelected = Color(0xFF2A2023)
-private val LiveText = Color(0xFFF2F2F5)
-private val LiveMuted = Color(0xFF9595A0)
-private val LiveLine = Color(0xFF2A2A31)
 
 /**
  * 直播页：顶部播放器 + 紧凑信息栏 + 左分组/右频道列表。
@@ -78,6 +81,7 @@ fun LiveScreen(
     onRetry: () -> Unit,
     onToggleFavorite: (LiveChannel) -> Unit,
     onFullscreen: (LiveChannel) -> Unit,
+    onOpenConfig: () -> Unit,
     initialChannel: LiveChannel? = null,
     onChannelSelected: (LiveChannel) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -86,6 +90,9 @@ fun LiveScreen(
     val context = LocalContext.current
     var selected by remember { mutableStateOf(initialChannel) }
     var groupIndex by remember { mutableStateOf(0) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var videoScale by remember { mutableStateOf("contain") }
+    var playbackSpeed by remember { mutableStateOf(1f) }
     val player = remember {
         ExoPlayer.Builder(context).build().apply {
             setAudioAttributes(
@@ -99,6 +106,14 @@ fun LiveScreen(
     }
     DisposableEffect(Unit) {
         onDispose { player.release() }
+    }
+
+    LaunchedEffect(playbackSpeed) {
+        runCatching { player.setPlaybackSpeed(playbackSpeed) }
+    }
+
+    BackHandler(enabled = settingsOpen) {
+        settingsOpen = false
     }
 
     LaunchedEffect(Unit) {
@@ -152,33 +167,41 @@ fun LiveScreen(
         programs[channelKey(channel)]?.firstOrNull { it.isLive(now) }
     }
 
-    Column(
+    val colors = BlinkTheme.colors
+
+    Box(
         modifier
             .fillMaxSize()
-            .background(LiveBg),
+            .background(colors.ink)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val playerHeight = minOf(maxWidth * 9f / 16f, maxHeight * 0.52f)
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                LivePlayerCard(
-                    channel = selected,
-                    player = player,
-                    modifier = Modifier
-                        .height(playerHeight)
-                        .aspectRatio(16f / 9f),
+        Column(Modifier.fillMaxSize()) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val playerHeight = minOf(maxWidth * 9f / 16f, maxHeight * 0.52f)
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    LivePlayerCard(
+                        channel = selected,
+                        player = player,
+                        videoScale = videoScale,
+                        playbackSpeed = playbackSpeed,
+                        onFullscreen = { selected?.let(onFullscreen) },
+                        modifier = Modifier
+                            .height(playerHeight)
+                            .aspectRatio(16f / 9f),
+                    )
+                }
+            }
+
+            if (selected != null) {
+                LiveControlBar(
+                    channel = selected!!,
+                    program = currentProgram,
+                    favorite = channelKey(selected!!) in favorites,
+                    onToggleFavorite = { onToggleFavorite(selected!!) },
+                    onOpenSettings = { settingsOpen = true },
                 )
             }
-        }
-
-        if (selected != null) {
-            LiveControlBar(
-                channel = selected!!,
-                program = currentProgram,
-                favorite = channelKey(selected!!) in favorites,
-                onToggleFavorite = { onToggleFavorite(selected!!) },
-                onFullscreen = { selected?.let(onFullscreen) },
-            )
-        }
 
         when {
             loading -> CenterHint("正在加载直播源…")
@@ -206,7 +229,10 @@ fun LiveScreen(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.card)
+                    .padding(8.dp),
             ) {
                 LazyColumn(
                     modifier = Modifier
@@ -230,7 +256,7 @@ fun LiveScreen(
                         .width(1.dp)
                         .fillMaxHeight()
                         .padding(vertical = 4.dp)
-                        .background(LiveLine),
+                        .background(colors.line.copy(alpha = 0.5f)),
                 )
 
                 LazyColumn(
@@ -258,7 +284,25 @@ fun LiveScreen(
                 }
             }
         }
+        if (settingsOpen && selected != null) {
+            LiveSettingsSheet(
+                channel = selected!!,
+                favorite = channelKey(selected!!) in favorites,
+                scale = videoScale,
+                speed = playbackSpeed,
+                onScale = { videoScale = it },
+                onSpeed = { playbackSpeed = it },
+                onToggleFavorite = { onToggleFavorite(selected!!) },
+                onRefresh = onRetry,
+                onOpenConfig = {
+                    settingsOpen = false
+                    onOpenConfig()
+                },
+                onDismiss = { settingsOpen = false },
+            )
+        }
     }
+}
 }
 
 @Composable
@@ -267,7 +311,7 @@ private fun CenterHint(text: String) {
         Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = LiveMuted, fontSize = 13.sp)
+        Text(text, color = BlinkTheme.colors.muted, fontSize = 13.sp)
     }
 }
 
@@ -277,21 +321,22 @@ private fun LiveControlBar(
     program: EpgProgram?,
     favorite: Boolean,
     onToggleFavorite: () -> Unit,
-    onFullscreen: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
+    val colors = BlinkTheme.colors
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(LivePanel)
+            .background(colors.card)
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = channel.name,
-                color = LiveText,
+                color = colors.text,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -299,7 +344,7 @@ private fun LiveControlBar(
             )
             Text(
                 text = program?.let { "${formatClock(it.startMs)}  ${it.title}" } ?: channel.group,
-                color = LiveMuted,
+                color = colors.muted,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -307,7 +352,7 @@ private fun LiveControlBar(
         }
         Text(
             text = if (favorite) "★" else "☆",
-            color = if (favorite) Color(0xFFFFC857) else LiveMuted,
+            color = if (favorite) Color(0xFFFFC857) else colors.muted,
             fontSize = 20.sp,
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
@@ -315,13 +360,13 @@ private fun LiveControlBar(
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         )
         Icon(
-            imageVector = Icons.Rounded.Fullscreen,
-            contentDescription = "全屏播放",
-            tint = LiveText,
+            imageVector = Icons.Rounded.Settings,
+            contentDescription = "直播设置",
+            tint = colors.text,
             modifier = Modifier
                 .size(32.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onFullscreen)
+                .clickable(onClick = onOpenSettings)
                 .padding(6.dp),
         )
     }
@@ -335,17 +380,18 @@ private fun GroupRow(
     onClick: () -> Unit,
 ) {
     val accent = LocalAccent.current
+    val colors = BlinkTheme.colors
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) LiveSelected else Color.Transparent)
+            .background(if (selected) accent.primary.copy(alpha = 0.12f) else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 10.dp),
     ) {
         Text(
             text = name,
-            color = if (selected) accent.primary else LiveText.copy(alpha = 0.82f),
+            color = if (selected) accent.primary else colors.text.copy(alpha = 0.82f),
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
@@ -353,7 +399,7 @@ private fun GroupRow(
         )
         Text(
             text = "$count 个频道",
-            color = if (selected) accent.primary.copy(alpha = 0.75f) else LiveMuted,
+            color = if (selected) accent.primary.copy(alpha = 0.75f) else colors.muted,
             fontSize = 10.sp,
             maxLines = 1,
         )
@@ -371,18 +417,19 @@ private fun ChannelRow(
     onToggleFavorite: () -> Unit,
 ) {
     val accent = LocalAccent.current
+    val colors = BlinkTheme.colors
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) LiveSelected else Color.Transparent)
+            .background(if (selected) accent.primary.copy(alpha = 0.12f) else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = number.toString(),
-            color = if (selected) accent.primary else LiveMuted,
+            color = if (selected) accent.primary else colors.muted,
             fontSize = 11.sp,
             modifier = Modifier.width(30.dp),
         )
@@ -412,14 +459,14 @@ private fun ChannelRow(
         Column(Modifier.weight(1f)) {
             Text(
                 text = channel.name,
-                color = if (selected) accent.primary else LiveText,
+                color = if (selected) accent.primary else colors.text,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = program?.let { "${formatClock(it.startMs)}  ${it.title}" } ?: channel.group,
-                color = LiveMuted,
+                color = colors.muted,
                 fontSize = 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -442,6 +489,9 @@ private fun ChannelRow(
 private fun LivePlayerCard(
     channel: LiveChannel?,
     player: ExoPlayer,
+    videoScale: String,
+    playbackSpeed: Float,
+    onFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -466,6 +516,8 @@ private fun LivePlayerCard(
                 onBack = {},
                 modifier = Modifier.fillMaxSize(),
                 embedded = true,
+                videoScale = videoScale,
+                playbackSpeed = playbackSpeed,
             )
         } else {
             AndroidView(
@@ -473,13 +525,208 @@ private fun LivePlayerCard(
                     PlayerView(ctx).apply {
                         useController = false
                         setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+                        resizeMode = resizeModeFor(videoScale)
                         this.player = player
+                        player.setPlaybackSpeed(playbackSpeed)
                     }
                 },
-                update = { it.player = player },
+                update = {
+                    it.player = player
+                    it.resizeMode = resizeModeFor(videoScale)
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         }
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(10.dp)
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.45f))
+                .clickable(onClick = onFullscreen),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Fullscreen,
+                contentDescription = "全屏播放",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+private fun resizeModeFor(scale: String): Int = when (scale) {
+    "fill" -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+    "cover" -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+    else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+}
+
+@Composable
+private fun LiveSettingsSheet(
+    channel: LiveChannel,
+    favorite: Boolean,
+    scale: String,
+    speed: Float,
+    onScale: (String) -> Unit,
+    onSpeed: (Float) -> Unit,
+    onToggleFavorite: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpenConfig: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = BlinkTheme.colors
+    val accent = LocalAccent.current
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.42f))
+            .clickable(onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 520.dp)
+                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                .background(colors.card)
+                .clickable { }
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "直播设置",
+                        color = colors.text,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = channel.name,
+                        color = colors.muted,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = "关闭",
+                    color = colors.muted,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+
+            Spacer(Modifier.height(18.dp))
+            LiveSettingLabel("画面比例")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    "contain" to "自适应",
+                    "fill" to "拉伸",
+                    "cover" to "裁剪",
+                ).forEach { (value, label) ->
+                    LiveSettingChip(label, scale == value) { onScale(value) }
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+            LiveSettingLabel("播放速度")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { value ->
+                    LiveSettingChip(
+                        label = if (value == value.toInt().toFloat()) "${value.toInt()}x" else "${value}x",
+                        selected = speed == value,
+                    ) { onSpeed(value) }
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+            LiveSettingAction(
+                title = if (favorite) "取消收藏" else "收藏当前频道",
+                subtitle = if (favorite) "已加入直播收藏" else "加入直播收藏",
+                accent = accent.primary,
+                onClick = onToggleFavorite,
+            )
+            LiveSettingAction(
+                title = "直播源管理",
+                subtitle = "管理分组、启用或禁用直播源",
+                accent = accent.primary,
+                onClick = onOpenConfig,
+            )
+            LiveSettingAction(
+                title = "刷新直播源",
+                subtitle = "重新拉取频道和节目单",
+                accent = accent.primary,
+                onClick = {
+                    onRefresh()
+                    onDismiss()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveSettingLabel(text: String) {
+    Text(
+        text = text,
+        color = BlinkTheme.colors.text,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun LiveSettingChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = BlinkTheme.colors
+    val accent = LocalAccent.current
+    Text(
+        text = label,
+        color = if (selected) accent.primary else colors.text.copy(alpha = 0.78f),
+        fontSize = 12.sp,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                if (selected) accent.primary.copy(alpha = 0.14f)
+                else colors.ink.copy(alpha = 0.55f),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    )
+}
+
+@Composable
+private fun LiveSettingAction(
+    title: String,
+    subtitle: String,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    val colors = BlinkTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = colors.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = colors.muted, fontSize = 10.sp)
+        }
+        Text("›", color = accent, fontSize = 20.sp)
     }
 }
 

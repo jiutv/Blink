@@ -85,6 +85,8 @@ fun WebViewLiveScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     embedded: Boolean = false,
+    videoScale: String = "contain",
+    playbackSpeed: Float = 1f,
 ) {
     if (channels.isEmpty()) {
         Box(
@@ -106,6 +108,11 @@ fun WebViewLiveScreen(
     }
     val accent = LocalAccent.current
     val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(controller, videoScale, playbackSpeed) {
+        controller.setVideoScale(videoScale)
+        controller.setPlaybackSpeed(playbackSpeed)
+    }
 
     LaunchedEffect(Unit) {
         if (embedded) return@LaunchedEffect
@@ -441,6 +448,8 @@ private class WebViewLiveController(
     private var pageReady = false
     private var appPaused = false
     private var lastStallReload = 0L
+    private var videoScale = "contain"
+    private var playbackSpeed = 1f
 
     private var pendingIndex: Int? = null
     private var pendingUrl: String? = null
@@ -834,6 +843,30 @@ private class WebViewLiveController(
     private fun injectScripts() {
         if (script.isBlank()) return
         webView?.evaluateJavascript(script, null)
+        webView?.evaluateJavascript(
+            "window.__tvboxSetScale && window.__tvboxSetScale('$videoScale')",
+            null,
+        )
+        webView?.evaluateJavascript(
+            "window.__tvboxSetSpeed && window.__tvboxSetSpeed($playbackSpeed)",
+            null,
+        )
+    }
+
+    fun setVideoScale(scale: String) {
+        videoScale = scale
+        webView?.evaluateJavascript(
+            "window.__tvboxSetScale && window.__tvboxSetScale('$scale')",
+            null,
+        )
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        playbackSpeed = speed
+        webView?.evaluateJavascript(
+            "window.__tvboxSetSpeed && window.__tvboxSetSpeed($speed)",
+            null,
+        )
     }
 
     private fun pauseOldVideo() {
