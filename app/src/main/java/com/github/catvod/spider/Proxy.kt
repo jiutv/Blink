@@ -25,6 +25,17 @@ object Proxy {
     fun getUrl(local: Boolean): String = com.github.catvod.Proxy.getUrl(local)
 
     @JvmStatic
+    fun getProxyUrl(): String = getUrl(true)
+
+    @JvmStatic
+    fun getProxyUrl(local: Boolean): String = getUrl(local)
+
+    /** 壳站常用入口：拼出带 do 参数的本地代理地址。 */
+    @JvmStatic
+    fun getProxyUrlDo(doValue: String): String =
+        getUrl(true) + "?" + if (doValue.startsWith("do=")) doValue else "do=$doValue"
+
+    @JvmStatic
     fun proxy(params: Map<String, String>?): Array<Any?>? =
         SpiderInstanceBridge.proxyInvoke(params)
 }
