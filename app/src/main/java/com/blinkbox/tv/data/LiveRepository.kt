@@ -37,7 +37,7 @@ class LiveRepository(
 
         for (group in groups) {
             if (group.channels.isNotEmpty()) {
-                loaded += group
+                loaded += splitGroups(group)
                 continue
             }
             if (!group.spiderApi.isNullOrBlank()) {
@@ -53,9 +53,11 @@ class LiveRepository(
                     lastError = IllegalStateException("直播源 ${group.name} 没有解析到频道")
                     continue
                 }
-                loaded += group.copy(
-                    channels = channels,
-                    epg = group.epg ?: LiveParser.epgUrl(text),
+                loaded += splitGroups(
+                    group.copy(
+                        channels = channels,
+                        epg = group.epg ?: LiveParser.epgUrl(text),
+                    ),
                 )
                 continue
             }
@@ -75,9 +77,11 @@ class LiveRepository(
                 lastError = IllegalStateException("直播源 ${group.name} 没有解析到频道")
                 continue
             }
-            loaded += group.copy(
-                channels = channels,
-                epg = group.epg ?: LiveParser.epgUrl(text),
+            loaded += splitGroups(
+                group.copy(
+                    channels = channels,
+                    epg = group.epg ?: LiveParser.epgUrl(text),
+                ),
             )
         }
 
@@ -87,6 +91,21 @@ class LiveRepository(
 
         // 节目单在网络请求之外单独加载，先让频道列表尽快显示
         return Result.success(LiveBundle(groups = loaded))
+    }
+
+    /**
+     * TXT 的 `分组,#genre#` / M3U 的 group-title 会被解析到 channel.group。
+     * 之前整个源被塞进一个 LiveGroup，导致 UI 只显示源文件名；这里按频道实际分组拆开。
+     */
+    private fun splitGroups(group: LiveGroup): List<LiveGroup> {
+        val buckets = linkedMapOf<String, MutableList<LiveChannel>>()
+        group.channels.forEach { channel ->
+            val name = channel.group.trim().ifBlank { group.name }
+            buckets.getOrPut(name) { mutableListOf() }
+                .add(if (channel.group == name) channel else channel.copy(group = name))
+        }
+        if (buckets.isEmpty()) return listOf(group)
+        return buckets.map { (name, channels) -> group.copy(name = name, channels = channels) }
     }
 
     suspend fun loadEpg(groups: List<LiveGroup>): Map<String, List<EpgProgram>> {
