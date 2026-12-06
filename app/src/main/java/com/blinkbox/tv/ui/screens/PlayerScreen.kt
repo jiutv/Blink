@@ -169,6 +169,8 @@ import androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT
 import androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
 import androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
 import androidx.media3.ui.PlayerView
+import com.blinkbox.tv.data.DanmakuItem
+import com.blinkbox.tv.data.DanmakuLoader
 import com.blinkbox.tv.data.EpisodeMatcher
 import com.blinkbox.tv.data.PlaybackHttp
 import com.blinkbox.tv.model.Episode
@@ -179,6 +181,7 @@ import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.PlaybackTimeshift
 import com.blinkbox.tv.ui.theme.AccentPalette
 import com.blinkbox.tv.ui.theme.BlinkTheme
+import com.blinkbox.tv.ui.components.DanmakuOverlay
 import com.blinkbox.tv.ui.components.PosterArt
 import com.blinkbox.tv.ui.components.rememberImageModel
 import coil.compose.AsyncImage
@@ -256,6 +259,8 @@ fun PlayerScreen(
     playerKernel: String = "EXO_FFMPEG",
     /** 播放页主题：AUTO / LIGHT / DARK（来自全局设置） */
     themeMode: String = "LIGHT",
+    /** 配置根级的弹幕地址模板，JAR 未返回 danmaku 时使用 */
+    danmakuTemplate: String? = null,
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
     onFindSources: () -> Unit,
@@ -341,6 +346,29 @@ fun PlayerScreen(
     var externalSubtitle by remember { mutableStateOf<Uri?>(null) }
     var externalSubtitleName by remember { mutableStateOf("") }
     var activeSource by remember { mutableStateOf<PlaybackSource?>(null) }
+    // 弹幕：开关与样式轻量持久化；地址优先用 JAR 返回，缺省回落到配置模板
+    val danmakuPrefs = remember {
+        context.getSharedPreferences("blinkbox_danmaku", Context.MODE_PRIVATE)
+    }
+    var danmakuEnabled by remember { mutableStateOf(danmakuPrefs.getBoolean("enabled", true)) }
+    var danmakuSize by remember { mutableFloatStateOf(danmakuPrefs.getFloat("size", 18f)) }
+    var danmakuAlpha by remember { mutableFloatStateOf(danmakuPrefs.getFloat("alpha", 0.9f)) }
+    var danmakuSpeed by remember { mutableFloatStateOf(danmakuPrefs.getFloat("speed", 1f)) }
+    var danmakuItems by remember { mutableStateOf<List<DanmakuItem>>(emptyList()) }
+    val danmakuUrl = remember(activeSource?.danmakuUrl, danmakuTemplate, item.name, index, episodes) {
+        val raw = activeSource?.danmakuUrl?.takeIf { it.isNotBlank() }
+            ?: danmakuTemplate?.takeIf { it.isNotBlank() }
+        raw?.let {
+            fillDanmakuTemplate(it, item.name, episodes.getOrNull(index)?.name.orEmpty())
+        }
+    }
+    LaunchedEffect(danmakuUrl) {
+        danmakuItems = if (danmakuUrl.isNullOrBlank()) {
+            emptyList()
+        } else {
+            DanmakuLoader.load(danmakuUrl).getOrDefault(emptyList())
+        }
+    }
     // 跳过片头/片尾（秒），0 = 关闭；轻量持久化，重进播放器仍生效
     val skipPrefs = remember {
         context.getSharedPreferences("blinkbox_player_skip", Context.MODE_PRIVATE)
@@ -1536,6 +1564,16 @@ fun PlayerScreen(
                         onSubtitleView = { subtitleViewRef = it },
                     )
 
+                    DanmakuOverlay(
+                        player = player,
+                        items = danmakuItems,
+                        enabled = danmakuEnabled,
+                        fontSizeSp = danmakuSize,
+                        alpha = danmakuAlpha,
+                        speed = danmakuSpeed,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
                     if (subtitleOffsetMs > 0) {
                         SubtitleOverlay(
                             cues = delayedCues,
@@ -2274,6 +2312,10 @@ fun PlayerScreen(
                     sleepTimerMin = sleepTimerMin,
                     isLive = isLive,
                     showOsd = showOsd,
+                    danmakuEnabled = danmakuEnabled,
+                    danmakuSize = danmakuSize,
+                    danmakuAlpha = danmakuAlpha,
+                    danmakuSpeed = danmakuSpeed,
                     onSpeed = {
                         speed = it
                         applySpeed()
@@ -2320,6 +2362,22 @@ fun PlayerScreen(
                     },
                     onFullscreen = { toggleFullscreen() },
                     onToggleOsd = { showOsd = !showOsd },
+                    onToggleDanmaku = {
+                        danmakuEnabled = !danmakuEnabled
+                        danmakuPrefs.edit().putBoolean("enabled", danmakuEnabled).apply()
+                    },
+                    onDanmakuSize = {
+                        danmakuSize = it
+                        danmakuPrefs.edit().putFloat("size", it).apply()
+                    },
+                    onDanmakuAlpha = {
+                        danmakuAlpha = it
+                        danmakuPrefs.edit().putFloat("alpha", it).apply()
+                    },
+                    onDanmakuSpeed = {
+                        danmakuSpeed = it
+                        danmakuPrefs.edit().putFloat("speed", it).apply()
+                    },
                     onDismiss = { settingsOpen = false },
                 )
             }
@@ -3882,6 +3940,10 @@ private fun PlaybackSettingsSheet(
     sleepTimerMin: Int,
     isLive: Boolean,
     showOsd: Boolean,
+    danmakuEnabled: Boolean,
+    danmakuSize: Float,
+    danmakuAlpha: Float,
+    danmakuSpeed: Float,
     onSpeed: (Float) -> Unit,
     onAutoNext: () -> Unit,
     onAutoPreload: () -> Unit,
@@ -3901,6 +3963,10 @@ private fun PlaybackSettingsSheet(
     onRetry: () -> Unit,
     onFullscreen: () -> Unit,
     onToggleOsd: () -> Unit,
+    onToggleDanmaku: () -> Unit,
+    onDanmakuSize: (Float) -> Unit,
+    onDanmakuAlpha: (Float) -> Unit,
+    onDanmakuSpeed: (Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val skin = LocalPlayerSkin.current
@@ -3928,6 +3994,23 @@ private fun PlaybackSettingsSheet(
     val sleepOptions = listOf(0 to "关", 15 to "15 分", 30 to "30 分", 60 to "60 分", 120 to "120 分")
     val sleepLabels = sleepOptions.map { it.second }
     val sleepSelected = sleepOptions.indexOfFirst { it.first == sleepTimerMin }.coerceAtLeast(0)
+
+    // 弹幕样式选项
+    val danmakuSizeOptions = listOf(14f, 18f, 24f)
+    val danmakuSizeLabels = listOf("小", "中", "大")
+    val danmakuSizeSelected = danmakuSizeOptions.indexOfFirst {
+        kotlin.math.abs(it - danmakuSize) < 0.5f
+    }.coerceAtLeast(1)
+    val danmakuAlphaOptions = listOf(0.4f, 0.7f, 0.95f)
+    val danmakuAlphaLabels = listOf("40%", "70%", "95%")
+    val danmakuAlphaSelected = danmakuAlphaOptions.indexOfFirst {
+        kotlin.math.abs(it - danmakuAlpha) < 0.05f
+    }.coerceAtLeast(2)
+    val danmakuSpeedOptions = listOf(0.7f, 1f, 1.6f)
+    val danmakuSpeedLabels = listOf("慢", "正常", "快")
+    val danmakuSpeedSelected = danmakuSpeedOptions.indexOfFirst {
+        kotlin.math.abs(it - danmakuSpeed) < 0.05f
+    }.coerceAtLeast(1)
 
     // 片头/片尾跳过时长
     val skipOptions = listOf(0, 15, 30, 45, 60, 90, 120, 150, 180)
@@ -4118,6 +4201,37 @@ private fun PlaybackSettingsSheet(
                 }
 
                 Spacer(Modifier.height(22.dp))
+                GroupHeader("💬 弹幕")
+                Spacer(Modifier.height(8.dp))
+                SettingRow("弹幕", if (danmakuEnabled) "开" else "关", accent, onToggleDanmaku)
+                if (danmakuEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    FieldLabel("字号")
+                    Spacer(Modifier.height(6.dp))
+                    SheetChipRow(
+                        labels = danmakuSizeLabels,
+                        selected = danmakuSizeSelected,
+                        accent = accent,
+                    ) { idx -> onDanmakuSize(danmakuSizeOptions[idx]) }
+                    Spacer(Modifier.height(10.dp))
+                    FieldLabel("不透明度")
+                    Spacer(Modifier.height(6.dp))
+                    SheetChipRow(
+                        labels = danmakuAlphaLabels,
+                        selected = danmakuAlphaSelected,
+                        accent = accent,
+                    ) { idx -> onDanmakuAlpha(danmakuAlphaOptions[idx]) }
+                    Spacer(Modifier.height(10.dp))
+                    FieldLabel("速度")
+                    Spacer(Modifier.height(6.dp))
+                    SheetChipRow(
+                        labels = danmakuSpeedLabels,
+                        selected = danmakuSpeedSelected,
+                        accent = accent,
+                    ) { idx -> onDanmakuSpeed(danmakuSpeedOptions[idx]) }
+                }
+
+                Spacer(Modifier.height(22.dp))
                 GroupHeader("🕒 定时")
                 Spacer(Modifier.height(8.dp))
                 SheetChipRow(labels = sleepLabels, selected = sleepSelected, accent = accent) { idx ->
@@ -4143,6 +4257,16 @@ private fun PlaybackSettingsSheet(
             Spacer(Modifier.height(8.dp))
         }
     }
+}
+
+/** 把弹幕模板里的 {name}/{episode} 替换成 URL 编码后的影片名与集名。 */
+private fun fillDanmakuTemplate(template: String, name: String, episode: String): String {
+    fun encode(value: String): String = runCatching {
+        java.net.URLEncoder.encode(value, "UTF-8")
+    }.getOrDefault(value)
+    return template
+        .replace("{name}", encode(name))
+        .replace("{episode}", encode(episode))
 }
 
 /** 播放信息 OSD：分辨率 / 解码 / 倍速 / 进度 / 缓冲 / 片源，点击关闭。 */

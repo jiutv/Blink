@@ -73,6 +73,8 @@ data class TvBoxConfig(
     val wallpaper: String? = null,
     val logo: String? = null,
     val notice: String? = null,
+    /** 配置根级的弹幕地址模板，支持 `{name}` / `{episode}` 占位符。 */
+    val danmaku: String? = null,
     val sites: List<SiteConfig> = emptyList(),
     val lives: List<LiveGroup> = emptyList(),
     val parses: List<ParseConfig> = emptyList(),

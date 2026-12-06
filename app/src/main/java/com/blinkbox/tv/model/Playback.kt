@@ -50,6 +50,8 @@ data class PlaybackSource(
     val kind: PlaybackKind = PlaybackKind.Direct,
     val drm: PlaybackDrm? = null,
     val timeshift: PlaybackTimeshift? = null,
+    /** JAR 在 playerContent 里返回的弹幕地址，缺省时回落到配置根级的 danmaku 模板。 */
+    val danmakuUrl: String? = null,
 )
 
 /** 从 JAR 返回的播放 JSON 中读取 `drm`，字段缺失或无效时返回 null。 */

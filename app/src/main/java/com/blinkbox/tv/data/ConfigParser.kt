@@ -68,6 +68,7 @@ object ConfigParser {
                 ?.let { resolveUrl(sourceUrl, it) },
             logo = root.string("logo"),
             notice = root.string("notice"),
+            danmaku = root.string("danmaku", "danmakuUrl")?.takeIf { it.isNotBlank() },
             sites = sites,
             lives = lives,
             parses = parses,

@@ -24,6 +24,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import java.net.URLDecoder
 
@@ -147,6 +148,7 @@ class SpiderRepository(
                 },
                 drm = obj.toPlaybackDrm(),
                 timeshift = obj.toPlaybackTimeshift(),
+                danmakuUrl = parseDanmakuUrl(obj["danmaku"]),
             )
         }
     }
@@ -154,6 +156,20 @@ class SpiderRepository(
     /** 对齐 AVBox：只有 JAR 声明 manualVideoCheck 时才调用 isVideoFormat 判定直链。 */
     private suspend fun spiderSaysVideo(site: SiteConfig, url: String): Boolean =
         manualVideoCheck(site) && isVideoFormat(site, url)
+
+    /** JAR 的 danmaku 字段可能是字符串 URL，也可能是 `[{name,url}]` 数组，取第一个可用地址。 */
+    private fun parseDanmakuUrl(element: JsonElement?): String? = when (element) {
+        is JsonPrimitive -> element.contentOrNull?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals("true", ignoreCase = true) }
+        is JsonArray -> element.mapNotNull { item ->
+            when (item) {
+                is JsonObject -> item.str("url")
+                is JsonPrimitive -> item.contentOrNull
+                else -> null
+            }
+        }.firstOrNull { it.isNotBlank() }
+        else -> null
+    }
 
     /** 解析 JAR 返回的 `proxy://go=SuperParse&flag=..&url=<base64>`。 */
     private fun parseSuperParse(raw: String): Pair<String, String?>? {

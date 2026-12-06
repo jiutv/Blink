@@ -479,6 +479,7 @@ class ConfigRepository(
         val wallpaper = list.firstNotNullOfOrNull { it.wallpaper }
         val logo = list.firstNotNullOfOrNull { it.logo }
         val notice = list.firstNotNullOfOrNull { it.notice }
+        val danmaku = list.firstNotNullOfOrNull { it.danmaku }
         val sites = linkedMapOf<String, SiteConfig>()
         val lives = linkedMapOf<String, LiveGroup>()
         val parses = linkedMapOf<String, ParseConfig>()
@@ -506,6 +507,7 @@ class ConfigRepository(
             wallpaper = wallpaper,
             logo = logo,
             notice = notice,
+            danmaku = danmaku,
             sites = sites.values.toList(),
             lives = lives.values.toList(),
             parses = parses.values.toList(),

@@ -335,6 +335,7 @@ fun BlinkBoxRoot(
                 },
                 playerKernel = state.settings.playerKernel,
                 themeMode = state.settings.playerTheme,
+                danmakuTemplate = state.config.danmaku,
                 onBack = { pop() },
                 onToggleFavorite = { vm.toggleFavorite(detailItem) },
                 onFindSources = { vm.findSources() },
