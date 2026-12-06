@@ -1995,9 +1995,12 @@ fun PlayerScreen(
                         }
                         FocusAction(
                             icon = Icons.Rounded.Comment,
-                            label = "弹幕",
+                            label = if (danmakuEnabled) "弹幕开" else "弹幕关",
                             active = danmakuEnabled,
-                            onClick = { settingsOpen = true },
+                            onClick = {
+                                danmakuEnabled = !danmakuEnabled
+                                danmakuPrefs.edit().putBoolean("enabled", danmakuEnabled).apply()
+                            },
                         )
                         FocusAction(
                             icon = Icons.Rounded.Settings,
@@ -4115,6 +4118,38 @@ private fun PlaybackSettingsSheet(
                 )
                 Spacer(Modifier.height(8.dp))
             } else {
+                // ── 💬 弹幕 ──────────────────────────────────
+                GroupHeader("💬 弹幕")
+                Spacer(Modifier.height(8.dp))
+                SettingRow("弹幕", if (danmakuEnabled) "开" else "关", accent, onToggleDanmaku)
+                if (danmakuEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    FieldLabel("字号")
+                    Spacer(Modifier.height(6.dp))
+                    SheetChipRow(
+                        labels = danmakuSizeLabels,
+                        selected = danmakuSizeSelected,
+                        accent = accent,
+                    ) { idx -> onDanmakuSize(danmakuSizeOptions[idx]) }
+                    Spacer(Modifier.height(10.dp))
+                    FieldLabel("不透明度")
+                    Spacer(Modifier.height(6.dp))
+                    SheetChipRow(
+                        labels = danmakuAlphaLabels,
+                        selected = danmakuAlphaSelected,
+                        accent = accent,
+                    ) { idx -> onDanmakuAlpha(danmakuAlphaOptions[idx]) }
+                    Spacer(Modifier.height(10.dp))
+                    FieldLabel("速度")
+                    Spacer(Modifier.height(6.dp))
+                    SheetChipRow(
+                        labels = danmakuSpeedLabels,
+                        selected = danmakuSpeedSelected,
+                        accent = accent,
+                    ) { idx -> onDanmakuSpeed(danmakuSpeedOptions[idx]) }
+                }
+                Spacer(Modifier.height(22.dp))
+
                 // ── ⚡ 播放 ──────────────────────────────────
                 GroupHeader("⚡ 播放")
                 Spacer(Modifier.height(8.dp))
@@ -4210,37 +4245,6 @@ private fun PlaybackSettingsSheet(
                             inactiveTrackColor = skin.line,
                         ),
                     )
-                }
-
-                Spacer(Modifier.height(22.dp))
-                GroupHeader("💬 弹幕")
-                Spacer(Modifier.height(8.dp))
-                SettingRow("弹幕", if (danmakuEnabled) "开" else "关", accent, onToggleDanmaku)
-                if (danmakuEnabled) {
-                    Spacer(Modifier.height(8.dp))
-                    FieldLabel("字号")
-                    Spacer(Modifier.height(6.dp))
-                    SheetChipRow(
-                        labels = danmakuSizeLabels,
-                        selected = danmakuSizeSelected,
-                        accent = accent,
-                    ) { idx -> onDanmakuSize(danmakuSizeOptions[idx]) }
-                    Spacer(Modifier.height(10.dp))
-                    FieldLabel("不透明度")
-                    Spacer(Modifier.height(6.dp))
-                    SheetChipRow(
-                        labels = danmakuAlphaLabels,
-                        selected = danmakuAlphaSelected,
-                        accent = accent,
-                    ) { idx -> onDanmakuAlpha(danmakuAlphaOptions[idx]) }
-                    Spacer(Modifier.height(10.dp))
-                    FieldLabel("速度")
-                    Spacer(Modifier.height(6.dp))
-                    SheetChipRow(
-                        labels = danmakuSpeedLabels,
-                        selected = danmakuSpeedSelected,
-                        accent = accent,
-                    ) { idx -> onDanmakuSpeed(danmakuSpeedOptions[idx]) }
                 }
 
                 Spacer(Modifier.height(22.dp))

@@ -72,6 +72,7 @@ class BlinkBoxApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.blinkbox.tv.crash.CrashHandler.install(this)
         com.blinkbox.tv.spider.js.AppContextHolder.init(this)
         // JAR 兼容层（Path/Asset/Util.getIp 等）需要全局 Context
         com.github.catvod.Runtime.set(this)

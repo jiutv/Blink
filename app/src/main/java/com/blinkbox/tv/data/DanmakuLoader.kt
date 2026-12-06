@@ -13,7 +13,7 @@ import okhttp3.Request
 /**
  * 一条弹幕在播放时间轴上的位置与样式。
  *
- * mode 对齐 B 站：1~3 滚动，4/5 顶部，6 底部。
+ * mode 对齐 B 站：1~3 滚动，4 底部，5 顶部，6 逆向滚动。
  */
 data class DanmakuItem(
     val timeMs: Long,

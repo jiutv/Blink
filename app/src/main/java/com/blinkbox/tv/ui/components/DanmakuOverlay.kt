@@ -65,7 +65,10 @@ fun DanmakuOverlay(
     LaunchedEffect(player, enabled) {
         while (isActive) {
             withFrameNanos { }
-            framePosition = player.currentPosition.coerceAtLeast(0L)
+            // 播放器释放后 currentPosition 可能抛异常，兜底避免崩溃
+            framePosition = runCatching { player.currentPosition }
+                .getOrDefault(framePosition)
+                .coerceAtLeast(0L)
         }
     }
 
