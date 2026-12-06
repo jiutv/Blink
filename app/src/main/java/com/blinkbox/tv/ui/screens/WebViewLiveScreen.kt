@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -83,6 +84,7 @@ fun WebViewLiveScreen(
     initialIndex: Int,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    embedded: Boolean = false,
 ) {
     if (channels.isEmpty()) {
         Box(
@@ -102,16 +104,17 @@ fun WebViewLiveScreen(
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
+        if (embedded) return@LaunchedEffect
         delay(120)
         runCatching { focusRequester.requestFocus() }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(controller) {
         onDispose { controller.destroy() }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, controller) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> controller.pause()
@@ -123,7 +126,7 @@ fun WebViewLiveScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    BackHandler(enabled = controller.listVisible) {
+    BackHandler(enabled = !embedded && controller.listVisible) {
         controller.toggleList()
     }
 
@@ -132,7 +135,7 @@ fun WebViewLiveScreen(
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(focusRequester)
-            .focusable()
+            .focusable(enabled = !embedded)
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val code = event.nativeKeyEvent.keyCode
@@ -197,16 +200,19 @@ fun WebViewLiveScreen(
                 }
             },
     ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx -> controller.createWebView(ctx) },
-            update = { view ->
-                view.isFocusable = false
-                view.isFocusableInTouchMode = false
-            },
-        )
+        key(controller) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx -> controller.createWebView(ctx) },
+                update = { view ->
+                    view.isFocusable = false
+                    view.isFocusableInTouchMode = false
+                },
+            )
+        }
 
-        Row(
+        if (!embedded) {
+            Row(
             Modifier
                 .fillMaxWidth()
                 .background(Color.Black.copy(alpha = 0.55f))
@@ -247,6 +253,7 @@ fun WebViewLiveScreen(
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }
+        }
 
         if (controller.showCover) {
             Box(
@@ -275,41 +282,51 @@ fun WebViewLiveScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("播放失败", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "播放失败",
+                        color = Color.White,
+                        fontSize = if (embedded) 15.sp else 20.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = message,
                         color = Color.White.copy(alpha = 0.75f),
-                        fontSize = 13.sp,
+                        fontSize = if (embedded) 12.sp else 13.sp,
                     )
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(if (embedded) 10.dp else 18.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             text = "重试",
                             color = Color.White,
-                            fontSize = 14.sp,
+                            fontSize = if (embedded) 12.sp else 14.sp,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(accent.primary)
                                 .clickable { controller.retry() }
-                                .padding(horizontal = 22.dp, vertical = 10.dp),
+                                .padding(
+                                    horizontal = if (embedded) 14.dp else 22.dp,
+                                    vertical = if (embedded) 7.dp else 10.dp,
+                                ),
                         )
-                        Text(
-                            text = "返回",
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .clickable(onClick = onBack)
-                                .padding(horizontal = 22.dp, vertical = 10.dp),
-                        )
+                        if (!embedded) {
+                            Text(
+                                text = "返回",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .clickable(onClick = onBack)
+                                    .padding(horizontal = 22.dp, vertical = 10.dp),
+                            )
+                        }
                     }
                 }
             }
         }
 
-        if (controller.listVisible) {
+        if (!embedded && controller.listVisible) {
             Row(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))) {
                 Spacer(
                     Modifier
@@ -366,14 +383,16 @@ fun WebViewLiveScreen(
             }
         }
 
-        Text(
-            text = "OK 频道列表 · CH+/− 换台 · 返回退出",
-            color = Color.White.copy(alpha = 0.5f),
-            fontSize = 11.sp,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 16.dp),
-        )
+        if (!embedded) {
+            Text(
+                text = "OK 频道列表 · CH+/− 换台 · 返回退出",
+                color = Color.White.copy(alpha = 0.5f),
+                fontSize = 11.sp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 16.dp),
+            )
+        }
     }
 }
 

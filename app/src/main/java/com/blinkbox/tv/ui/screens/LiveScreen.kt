@@ -78,13 +78,15 @@ fun LiveScreen(
     error: String?,
     onRetry: () -> Unit,
     onToggleFavorite: (LiveChannel) -> Unit,
-    onPlay: (LiveChannel) -> Unit,
+    onFullscreen: (LiveChannel) -> Unit,
+    initialChannel: LiveChannel? = null,
+    onChannelSelected: (LiveChannel) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showFavorites by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val context = LocalContext.current
-    var selected by remember { mutableStateOf<LiveChannel?>(null) }
+    var selected by remember { mutableStateOf(initialChannel) }
     val player = remember {
         ExoPlayer.Builder(context).build().apply {
             setAudioAttributes(
@@ -107,8 +109,17 @@ fun LiveScreen(
         }
     }
     LaunchedEffect(selected?.url) {
+        selected?.let(onChannelSelected)
         val channel = selected ?: return@LaunchedEffect
         if (channel.url.isBlank()) return@LaunchedEffect
+        if (channel.isWebViewLive()) {
+            runCatching {
+                player.pause()
+                player.stop()
+                player.clearMediaItems()
+            }
+            return@LaunchedEffect
+        }
         val url = com.github.catvod.Proxy.normalize(channel.url)
         if (url.isBlank()) return@LaunchedEffect
         runCatching {
@@ -157,7 +168,7 @@ fun LiveScreen(
             LivePlayerCard(
                 channel = selected,
                 player = player,
-                onFullscreen = { selected?.let(onPlay) },
+                onFullscreen = { selected?.let(onFullscreen) },
             )
         }
         if (loading) {
@@ -209,12 +220,8 @@ fun LiveScreen(
                                 modifier = Modifier.width(cardWidth),
                                 onToggleFavorite = { onToggleFavorite(channel) },
                                 onClick = {
-                                if (channel.url.startsWith("webview://", ignoreCase = true)) {
-                                    onPlay(channel)
-                                } else {
                                     selected = channel
-                                }
-                            },
+                                },
                             )
                         }
                     }
@@ -379,6 +386,10 @@ private val channelLogoColors = listOf(
 private fun channelLogoColor(name: String): Color =
     channelLogoColors[(name.hashCode() and 0x7FFFFFFF) % channelLogoColors.size]
 
+internal fun LiveChannel.isWebViewLive(): Boolean =
+    url.trim().startsWith("webview://", ignoreCase = true) ||
+        urls.any { it.trim().startsWith("webview://", ignoreCase = true) }
+
 @Composable
 private fun LivePlayerCard(
     channel: LiveChannel?,
@@ -402,17 +413,27 @@ private fun LivePlayerCard(
             }
             return@Box
         }
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    useController = false
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
-                    this.player = player
-                }
-            },
-            update = { it.player = player },
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (channel.isWebViewLive()) {
+            WebViewLiveScreen(
+                channels = listOf(channel),
+                initialIndex = 0,
+                onBack = {},
+                modifier = Modifier.fillMaxSize(),
+                embedded = true,
+            )
+        } else {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+                        this.player = player
+                    }
+                },
+                update = { it.player = player },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         Box(
             Modifier
                 .fillMaxWidth()

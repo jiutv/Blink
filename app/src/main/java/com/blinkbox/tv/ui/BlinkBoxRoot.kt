@@ -52,11 +52,13 @@ import com.blinkbox.tv.ui.screens.HomeChannel
 import com.blinkbox.tv.ui.screens.HomeScreen
 import com.blinkbox.tv.ui.screens.LibraryScreen
 import com.blinkbox.tv.ui.screens.LiveScreen
+import com.blinkbox.tv.ui.screens.LiveFullscreenScreen
 import com.blinkbox.tv.ui.screens.PlayerScreen
 import com.blinkbox.tv.ui.screens.SearchScreen
 import com.blinkbox.tv.ui.screens.SettingsScreen
 import com.blinkbox.tv.ui.screens.WebSandboxScreen
 import com.blinkbox.tv.ui.screens.WebViewLiveScreen
+import com.blinkbox.tv.ui.screens.isWebViewLive
 import com.blinkbox.tv.ui.theme.BlinkTheme
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -71,6 +73,10 @@ sealed interface Screen {
     data object ConfigManagement : Screen
     data class WebSandbox(val url: String) : Screen
     data class WebViewLive(
+        val channels: List<LiveChannel>,
+        val index: Int,
+    ) : Screen
+    data class LiveFullscreen(
         val channels: List<LiveChannel>,
         val index: Int,
     ) : Screen
@@ -121,6 +127,7 @@ fun BlinkBoxRoot(
     val hazeState = remember { HazeState() }
     // 首页频道状态放在这里：进详情再返回时仍停留在原来的分类频道
     var homeChannel by remember { mutableStateOf<HomeChannel>(HomeChannel.Main) }
+    var lastLiveChannel by remember { mutableStateOf<LiveChannel?>(null) }
     // 自动换源前保存原播放页，候选全部失败时回滚，避免用户被困在坏片源里
     var autoFallbackOrigin by remember { mutableStateOf<Screen.Player?>(null) }
 
@@ -374,6 +381,15 @@ fun BlinkBoxRoot(
         return
     }
 
+    if (current is Screen.LiveFullscreen) {
+        LiveFullscreenScreen(
+            channels = current.channels,
+            initialIndex = current.index,
+            onBack = { pop() },
+        )
+        return
+    }
+
     AmbientBackground(
         wallpaper = state.settings.wallpaper,
         motion = state.settings.ambientMotion,
@@ -445,51 +461,32 @@ fun BlinkBoxRoot(
                         error = state.liveError,
                         onRetry = { vm.refreshLive(force = true) },
                         onToggleFavorite = { vm.toggleLiveFavorite(it) },
-                        onPlay = { channel ->
-                            val isWebView = channel.url.trim()
-                                .startsWith("webview://", ignoreCase = true) ||
-                                channel.urls.any {
-                                    it.trim().startsWith("webview://", ignoreCase = true)
+                        initialChannel = lastLiveChannel,
+                        onChannelSelected = { lastLiveChannel = it },
+                        onFullscreen = { selected ->
+                            val group = state.liveGroups.firstOrNull { group ->
+                                group.channels.any {
+                                    it.url == selected.url && it.name == selected.name
                                 }
-                            if (isWebView) {
-                                val group = state.liveGroups.firstOrNull { group ->
-                                    group.channels.any {
-                                        it.url == channel.url && it.name == channel.name
-                                    }
-                                }
+                            }
+                            if (selected.isWebViewLive()) {
                                 val webChannels = group?.channels
-                                    ?.filter {
-                                        it.url.trim()
-                                            .startsWith("webview://", ignoreCase = true)
-                                    }
+                                    ?.filter { it.isWebViewLive() }
                                     .orEmpty()
-                                    .ifEmpty { listOf(channel) }
+                                    .ifEmpty { listOf(selected) }
                                 val index = webChannels.indexOfFirst {
-                                    it.url == channel.url && it.name == channel.name
+                                    it.url == selected.url && it.name == selected.name
                                 }.takeIf { it >= 0 } ?: 0
                                 push(Screen.WebViewLive(webChannels, index))
                             } else {
-                                val urls = channel.urls.ifEmpty { listOf(channel.url) }
-                                push(
-                                    Screen.Player(
-                                        item = MediaItem(
-                                            id = "live-${channel.name}",
-                                            name = channel.name,
-                                            siteKey = "live",
-                                            siteName = "直播",
-                                            remarks = channel.group,
-                                            artSeed = channel.artSeed,
-                                        ),
-                                        episodes = urls.mapIndexed { index, url ->
-                                            Episode(
-                                                if (urls.size > 1) "线路${index + 1}" else channel.name,
-                                                url,
-                                                channel.group,
-                                            )
-                                        },
-                                        index = 0,
-                                    ),
-                                )
+                                val liveChannels = group?.channels
+                                    ?.filterNot { it.isWebViewLive() }
+                                    .orEmpty()
+                                    .ifEmpty { listOf(selected) }
+                                val index = liveChannels.indexOfFirst {
+                                    it.url == selected.url && it.name == selected.name
+                                }.takeIf { it >= 0 } ?: 0
+                                push(Screen.LiveFullscreen(liveChannels, index))
                             }
                         },
                         modifier = contentModifier,
@@ -573,6 +570,7 @@ fun BlinkBoxRoot(
 
                     is Screen.Player -> Unit // PlayerScreen 在 if(current is Screen.Player) 块单独渲染
                     is Screen.WebViewLive -> Unit // WebViewLiveScreen 在 if(current is Screen.WebViewLive) 块单独渲染
+                    is Screen.LiveFullscreen -> Unit // LiveFullscreenScreen 在 early-return 块单独渲染
                 }
             }
         }
