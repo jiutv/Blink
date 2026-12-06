@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +55,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
 import com.blinkbox.tv.model.EpgProgram
 import com.blinkbox.tv.model.LiveChannel
 import com.blinkbox.tv.model.LiveGroup
@@ -185,21 +188,27 @@ fun LiveScreen(
         visible.forEach { group ->
             item { SectionHeader(title = group.name, subtitle = "${group.channels.size} 个频道") }
             item {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    group.channels.forEach { channel ->
-                        val key = channelKey(channel)
-                        val current = programs[key]?.firstOrNull { it.isLive(now) }
-                        ChannelCard(
-                            channel = channel,
-                            program = current,
-                            now = now,
-                            favorite = key in favorites,
-                            onToggleFavorite = { onToggleFavorite(channel) },
-                            onClick = { selected = channel },
-                        )
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val columns = if (maxWidth >= 600.dp) 4 else 3
+                    val gap = 10.dp
+                    val cardWidth = (maxWidth - gap * (columns - 1)) / columns
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                        verticalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        group.channels.forEach { channel ->
+                            val key = channelKey(channel)
+                            val current = programs[key]?.firstOrNull { it.isLive(now) }
+                            ChannelCard(
+                                channel = channel,
+                                program = current,
+                                now = now,
+                                favorite = key in favorites,
+                                modifier = Modifier.width(cardWidth),
+                                onToggleFavorite = { onToggleFavorite(channel) },
+                                onClick = { selected = channel },
+                            )
+                        }
                     }
                 }
             }
@@ -219,6 +228,7 @@ private fun ChannelCard(
     program: EpgProgram?,
     now: Long,
     favorite: Boolean,
+    modifier: Modifier = Modifier,
     onToggleFavorite: () -> Unit,
     onClick: () -> Unit,
 ) {
@@ -231,9 +241,8 @@ private fun ChannelCard(
     )
     // ✅ 去掉 width(210.dp) 固定 TV 宽 → Fluid 自适应 FlowRow
     Column(
-        Modifier
+        modifier
             .scale(scale)
-            .width(155.dp)  // 手机合适尺寸，FlowRow 自动排
             .clip(RoundedCornerShape(16.dp))
             .background(BlinkTheme.colors.card)
             .border(
@@ -247,24 +256,25 @@ private fun ChannelCard(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(76.dp)
+                .aspectRatio(1.15f)
                 .clip(RoundedCornerShape(12.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            Color(0xFF16213A).copy(alpha = 0.9f),
-                            accent.primary.copy(alpha = 0.22f),
-                        ),
-                    ),
-                ),
+                .background(channelLogoColor(channel.name)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = channel.name.take(2),
-                color = accent.primary,
-                fontSize = 22.sp,
+                text = channel.name.take(1),
+                color = Color.White.copy(alpha = 0.92f),
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
             )
+            if (!channel.logo.isNullOrBlank()) {
+                AsyncImage(
+                    model = channel.logo,
+                    contentDescription = channel.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(6.dp),
+                )
+            }
             Text(
                 text = if (favorite) "★" else "☆",
                 color = if (favorite) Color(0xFFFFC857) else BlinkTheme.colors.muted.copy(alpha = 0.75f),
@@ -348,6 +358,18 @@ private fun channelKey(channel: LiveChannel): String =
 
 private fun formatClock(ms: Long): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+
+private val channelLogoColors = listOf(
+    Color(0xFFE5835A),
+    Color(0xFFD9A05B),
+    Color(0xFF7FA88B),
+    Color(0xFF6E8FB5),
+    Color(0xFF9B7EB8),
+    Color(0xFFC77C8E),
+)
+
+private fun channelLogoColor(name: String): Color =
+    channelLogoColors[(name.hashCode() and 0x7FFFFFFF) % channelLogoColors.size]
 
 @Composable
 private fun LivePlayerCard(
