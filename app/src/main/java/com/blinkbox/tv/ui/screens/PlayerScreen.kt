@@ -341,6 +341,12 @@ fun PlayerScreen(
     var externalSubtitle by remember { mutableStateOf<Uri?>(null) }
     var externalSubtitleName by remember { mutableStateOf("") }
     var activeSource by remember { mutableStateOf<PlaybackSource?>(null) }
+    // 跳过片头/片尾（秒），0 = 关闭；轻量持久化，重进播放器仍生效
+    val skipPrefs = remember {
+        context.getSharedPreferences("blinkbox_player_skip", Context.MODE_PRIVATE)
+    }
+    var introSkipSec by remember { mutableIntStateOf(skipPrefs.getInt("intro", 0)) }
+    var outroSkipSec by remember { mutableIntStateOf(skipPrefs.getInt("outro", 0)) }
     // 字幕延迟：内置 SubtitleView 不支持偏移，延迟期间由 Compose 覆盖层在到点后显示
     var delayedCues by remember { mutableStateOf<List<Cue>>(emptyList()) }
     var lastShiftCues by remember { mutableStateOf<List<Cue>>(emptyList()) }
@@ -1109,6 +1115,12 @@ fun PlayerScreen(
     }
     // 时移可用时，控制栏按可拖动进度条渲染；停在直播边缘仍显示 LIVE
     val barLive = isLive && (!tsActive || tsAtLive)
+
+    // 片头/片尾跳过按钮：只在已知时长、且处于对应区间时显示
+    val introSkipVisible = !isLive && introSkipSec > 0 && playDuration > 0 &&
+        playPosition < introSkipSec * 1000
+    val outroSkipVisible = !isLive && outroSkipSec > 0 && playDuration > 0 &&
+        playDuration - playPosition in 1..(outroSkipSec * 1000)
 
     // 每 250ms 轮询一次播放状态
     LaunchedEffect(player) {
@@ -2256,6 +2268,8 @@ fun PlayerScreen(
                     decoderPref = decoderPref,
                     subtitleOffsetMs = subtitleOffsetMs,
                     subtitleSizeDp = subtitleSizeDp,
+                    introSkipSec = introSkipSec,
+                    outroSkipSec = outroSkipSec,
                     screenLocked = screenLocked,
                     sleepTimerMin = sleepTimerMin,
                     isLive = isLive,
@@ -2282,6 +2296,14 @@ fun PlayerScreen(
                     },
                     onSubtitleOffset = { subtitleOffsetMs = it },
                     onSubtitleSize = { subtitleSizeDp = it },
+                    onIntroSkip = {
+                        introSkipSec = it
+                        skipPrefs.edit().putInt("intro", it).apply()
+                    },
+                    onOutroSkip = {
+                        outroSkipSec = it
+                        skipPrefs.edit().putInt("outro", it).apply()
+                    },
                     onScreenLock = { screenLocked = it },
                     onSleepTimer = { sleepTimerMin = it },
                     onPip = { context.findActivity()?.enterPipSafely() },
@@ -2336,6 +2358,29 @@ fun PlayerScreen(
                     .border(1.dp, playerSkin.line, RoundedCornerShape(50))
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             )
+        }
+
+        // 跳过片头/片尾：右下角胶囊按钮，只在对应区间显示
+        Column(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 96.dp)
+                .zIndex(3f),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (outroSkipVisible && index < episodes.lastIndex) {
+                SkipChip("跳过片尾 · 下一集") {
+                    markInteractive()
+                    index += 1
+                }
+            }
+            if (introSkipVisible) {
+                SkipChip("跳过片头") {
+                    markInteractive()
+                    player.seekTo(introSkipSec * 1000L)
+                }
+            }
         }
 
         // 播放错误覆盖层：只有自动重试、换线、换源都失败后才出现
@@ -3666,6 +3711,23 @@ private fun ScreenLockOverlay(onUnlock: () -> Unit) {
     }
 }
 
+/** 跳过片头/片尾胶囊按钮。 */
+@Composable
+private fun SkipChip(text: String, onClick: () -> Unit) {
+    Text(
+        text = text,
+        color = Color.White,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.62f))
+            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(50))
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+    )
+}
+
 /** 小圆形图标按钮：字幕偏移/字号调整用，紧凑 28dp。 */
 @Composable
 private fun IconCircleButton(
@@ -3814,6 +3876,8 @@ private fun PlaybackSettingsSheet(
     decoderPref: String,
     subtitleOffsetMs: Int,
     subtitleSizeDp: Float,
+    introSkipSec: Int,
+    outroSkipSec: Int,
     screenLocked: Boolean,
     sleepTimerMin: Int,
     isLive: Boolean,
@@ -3829,6 +3893,8 @@ private fun PlaybackSettingsSheet(
     onDecoder: (String) -> Unit,
     onSubtitleOffset: (Int) -> Unit,
     onSubtitleSize: (Float) -> Unit,
+    onIntroSkip: (Int) -> Unit,
+    onOutroSkip: (Int) -> Unit,
     onScreenLock: (Boolean) -> Unit,
     onSleepTimer: (Int) -> Unit,
     onPip: () -> Unit,
@@ -3862,6 +3928,12 @@ private fun PlaybackSettingsSheet(
     val sleepOptions = listOf(0 to "关", 15 to "15 分", 30 to "30 分", 60 to "60 分", 120 to "120 分")
     val sleepLabels = sleepOptions.map { it.second }
     val sleepSelected = sleepOptions.indexOfFirst { it.first == sleepTimerMin }.coerceAtLeast(0)
+
+    // 片头/片尾跳过时长
+    val skipOptions = listOf(0, 15, 30, 45, 60, 90, 120, 150, 180)
+    val skipLabels = skipOptions.map { if (it == 0) "关" else "${it}s" }
+    val introSkipSelected = skipOptions.indexOf(introSkipSec).coerceAtLeast(0)
+    val outroSkipSelected = skipOptions.indexOf(outroSkipSec).coerceAtLeast(0)
 
     Box(
         Modifier
@@ -3961,6 +4033,23 @@ private fun PlaybackSettingsSheet(
                 if (!isLive) {
                     SettingRow("自动连播", if (autoNext) "开" else "关", accent, onAutoNext)
                     SettingRow("预加载下一集", if (autoPreload) "开" else "关", accent, onAutoPreload)
+                    Spacer(Modifier.height(14.dp))
+                    FieldLabel("跳过片头")
+                    Spacer(Modifier.height(6.dp))
+                    SheetChipRow(
+                        labels = skipLabels,
+                        selected = introSkipSelected,
+                        accent = accent,
+                    ) { idx -> onIntroSkip(skipOptions[idx]) }
+                    Spacer(Modifier.height(14.dp))
+                    FieldLabel("跳过片尾")
+                    Spacer(Modifier.height(6.dp))
+                    SheetChipRow(
+                        labels = skipLabels,
+                        selected = outroSkipSelected,
+                        accent = accent,
+                    ) { idx -> onOutroSkip(skipOptions[idx]) }
+                    Spacer(Modifier.height(8.dp))
                 }
                 if (audioCount > 1) {
                     SettingRow("音轨", "$audioCount 条 · 点击切换", accent, onAudio)
