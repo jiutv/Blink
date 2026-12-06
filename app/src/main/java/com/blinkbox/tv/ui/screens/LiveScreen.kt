@@ -22,9 +22,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,10 +42,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import com.blinkbox.tv.model.EpgProgram
 import com.blinkbox.tv.model.LiveChannel
 import com.blinkbox.tv.model.LiveGroup
@@ -67,6 +80,38 @@ fun LiveScreen(
 ) {
     var showFavorites by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    val context = LocalContext.current
+    var selected by remember { mutableStateOf<LiveChannel?>(null) }
+    val player = remember {
+        ExoPlayer.Builder(context).build().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                true,
+            )
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { player.release() }
+    }
+    LaunchedEffect(groups) {
+        if (selected == null) {
+            selected = groups.firstOrNull { it.channels.isNotEmpty() }?.channels?.firstOrNull()
+        }
+    }
+    LaunchedEffect(selected?.url) {
+        val channel = selected ?: return@LaunchedEffect
+        if (channel.url.isBlank()) return@LaunchedEffect
+        val url = com.github.catvod.Proxy.normalize(channel.url)
+        if (url.isBlank()) return@LaunchedEffect
+        runCatching {
+            player.setMediaItem(MediaItem.fromUri(url))
+            player.prepare()
+            player.playWhenReady = true
+        }
+    }
     LaunchedEffect(Unit) {
         while (true) {
             delay(60_000)
@@ -102,6 +147,13 @@ fun LiveScreen(
                     LiveFilterChip("收藏 ${favorites.size}", showFavorites) { showFavorites = true }
                 }
             }
+        }
+        item {
+            LivePlayerCard(
+                channel = selected,
+                player = player,
+                onFullscreen = { selected?.let(onPlay) },
+            )
         }
         if (loading) {
             item {
@@ -146,7 +198,7 @@ fun LiveScreen(
                             now = now,
                             favorite = key in favorites,
                             onToggleFavorite = { onToggleFavorite(channel) },
-                            onClick = { onPlay(channel) },
+                            onClick = { selected = channel },
                         )
                     }
                 }
@@ -296,3 +348,78 @@ private fun channelKey(channel: LiveChannel): String =
 
 private fun formatClock(ms: Long): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+
+@Composable
+private fun LivePlayerCard(
+    channel: LiveChannel?,
+    player: ExoPlayer,
+    onFullscreen: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.Black),
+    ) {
+        if (channel == null || channel.url.isBlank()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "选择一个频道开始播放",
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 13.sp,
+                )
+            }
+            return@Box
+        }
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+                    this.player = player
+                }
+            },
+            update = { it.player = player },
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
+                    ),
+                ),
+        )
+        Text(
+            text = channel.name,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 12.dp, top = 12.dp, end = 44.dp),
+        )
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.45f))
+                .clickable { onFullscreen() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Fullscreen,
+                contentDescription = "全屏播放",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
