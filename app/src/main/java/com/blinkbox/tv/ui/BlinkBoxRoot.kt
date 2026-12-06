@@ -423,7 +423,7 @@ fun BlinkBoxRoot(
                     )
 
                     Screen.Live -> LiveScreen(
-                        groups = state.liveGroups,
+                        groups = state.liveGroups.filter { it.name !in state.settings.disabledLiveGroups },
                         programs = state.livePrograms,
                         favorites = state.liveFavorites,
                         loading = state.liveLoading,
@@ -492,6 +492,8 @@ fun BlinkBoxRoot(
                     Screen.ConfigManagement -> ConfigManagementScreen(
                         sources = state.settings.sources,
                         lives = state.config.lives,
+                        disabledLives = state.settings.disabledLiveGroups,
+                        onToggleLiveGroup = { vm.toggleLiveGroup(it) },
                         onSave = { sources -> vm.updateConfigSources(sources) },
                         onBack = { pop() },
                         loading = state.configLoading,

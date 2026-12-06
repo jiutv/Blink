@@ -313,6 +313,8 @@ data class AppSettings(
     val configLine: String = "",
     /** 多源配置列表，取代 configUrl 成为主入口 */
     val sources: List<ConfigSource> = emptyList(),
+    /** 被停用的配置自带直播分组（按分组名） */
+    val disabledLiveGroups: List<String> = emptyList(),
     val wallpaper: String = "",
     val accentIndex: Int = 0,
     // ── 自定义主题色（Level 2/3） ──

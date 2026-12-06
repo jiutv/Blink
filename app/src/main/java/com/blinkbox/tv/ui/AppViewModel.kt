@@ -334,6 +334,26 @@ class AppViewModel(
         }
     }
 
+    /** 启用 / 停用配置自带的直播分组。 */
+    fun toggleLiveGroup(name: String) {
+        viewModelScope.launch {
+            repository.updateSettings { settings ->
+                val disabled = settings.disabledLiveGroups
+                settings.copy(
+                    disabledLiveGroups = if (name in disabled) disabled - name else disabled + name,
+                )
+            }
+            _ui.update { state ->
+                val disabled = state.settings.disabledLiveGroups
+                state.copy(
+                    settings = state.settings.copy(
+                        disabledLiveGroups = if (name in disabled) disabled - name else disabled + name,
+                    ),
+                )
+            }
+        }
+    }
+
     /** 失败后按当前已保存的源重试。 */
     fun reloadSources() {
         loadSources(_ui.value.settings.sources)

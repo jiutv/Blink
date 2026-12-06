@@ -80,6 +80,8 @@ private enum class SourceTab(val label: String, val type: String) {
 fun ConfigManagementScreen(
     sources: List<ConfigSource>,
     lives: List<LiveGroup> = emptyList(),
+    disabledLives: List<String> = emptyList(),
+    onToggleLiveGroup: (String) -> Unit = {},
     onSave: (List<ConfigSource>) -> Unit,
     onBack: () -> Unit,
     loading: Boolean = false,
@@ -350,7 +352,12 @@ fun ConfigManagementScreen(
                             )
                         }
                         items(configuredLives, key = { "live-${it.name}-${it.sourceUrl.orEmpty()}" }) { group ->
-                            ConfiguredLiveRow(group, colors)
+                            ConfiguredLiveRow(
+                                group = group,
+                                colors = colors,
+                                enabled = group.name !in disabledLives,
+                                onToggle = { onToggleLiveGroup(group.name) },
+                            )
                         }
                         if (filtered.isNotEmpty()) {
                             item(key = "manual-lives-header") {
@@ -414,6 +421,8 @@ fun ConfigManagementScreen(
 private fun ConfiguredLiveRow(
     group: LiveGroup,
     colors: com.blinkbox.tv.ui.theme.BlinkColors,
+    enabled: Boolean,
+    onToggle: () -> Unit,
 ) {
     Row(
         Modifier
@@ -446,6 +455,11 @@ private fun ConfiguredLiveRow(
             )
         }
         Text("配置", color = colors.muted, fontSize = 10.sp)
+        Spacer(Modifier.width(8.dp))
+        Switch(
+            checked = enabled,
+            onCheckedChange = { onToggle() },
+        )
     }
 }
 
