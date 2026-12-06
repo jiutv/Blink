@@ -119,6 +119,14 @@ class SpiderService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // Android 不允许主进程与 :spider 同时使用同一 WebView 数据目录。
+        // 必须在任何 WebView 创建前设置独立后缀，否则 JAR 源里的 WebView 会直接抛
+        // "Using WebView from more than one process at once"。
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                android.webkit.WebView.setDataDirectorySuffix("spider")
+            }
+        }.onFailure { Log.w(TAG, "WebView 数据目录后缀设置失败：${it.readable()}") }
         // 清理上次运行留下的 ReLinker / 第三方 JAR 解压的 native .so
         // —— 它们可能来自不同架构（如 aarch64 模拟器遗留到 x86_64），
         //    每次 System.load 都会触发 UnsatisfiedLinkError 并让整个 Spider 类初始化失败。
