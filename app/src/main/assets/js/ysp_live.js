@@ -61,7 +61,11 @@
       ".tv-main-con-l-vid .loading-main,.tv-main-con-l-vid .loading1," +
       ".tv-main-con-l-vid .pic-loading,.tv-main-con-l-vid .poster-con," +
       ".tv-main-con-l-vid .poster-con-cover,.tv-main-con-l-vid .playBtn," +
-      ".tv-main-con-l-vid .play-btn" +
+      ".tv-main-con-l-vid .play-btn," +
+      ".video-js .vjs-control-bar,.video-js .vjs-big-play-button," +
+      ".video-js .vjs-poster,.video-js .vjs-loading-spinner," +
+      ".video-js .vjs-text-track-display,.video-js .vjs-error-display," +
+      ".video-js .vjs-modal-dialog,.video-js .vjs-resize-manager" +
       "{display:none!important;visibility:hidden!important;pointer-events:none!important}" +
       "video{object-fit:contain!important;object-position:center center!important;" +
       "transform:none!important;zoom:1!important;background:#000!important}" +
@@ -98,15 +102,14 @@
   function containerFor(v) {
     if (!v) return null;
     var s = viewport();
-    var best = v;
     var n = v.parentElement;
-    for (var i = 0; n && i < 6 && n !== document.body && n !== document.documentElement; i++) {
+    for (var i = 0; n && i < 8 && n !== document.body && n !== document.documentElement; i++) {
       var w = n.clientWidth || 0;
       var h = n.clientHeight || 0;
-      if (w >= s.w * 0.5 && h >= s.h * 0.4) best = n;
+      if (w >= s.w * 0.5 && h >= s.h * 0.4) return n;
       n = n.parentElement;
     }
-    return best;
+    return v;
   }
 
   function playerBox() {

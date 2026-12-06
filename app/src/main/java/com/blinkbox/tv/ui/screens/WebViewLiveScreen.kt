@@ -472,6 +472,9 @@ private class WebViewLiveController(
         }
 
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
+        // 内置网页沙箱可能缓存过 m.yangshipin.cn 的移动版跳转，这里清一次，
+        // 避免桌面 UA 仍然命中旧的 302 缓存。
+        view.clearCache(true)
         view.addJavascriptInterface(Bridge(), "TvboxWebLive")
         view.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -486,6 +489,7 @@ private class WebViewLiveController(
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (view == null) return
                 injectScripts()
+                pageReady = true
                 if (mode != Mode.FULL_LOAD && mode != Mode.RETRY) return
 
                 val token = seq
@@ -495,22 +499,15 @@ private class WebViewLiveController(
                     null,
                 )
 
-                val targetUrl = pendingUrl ?: return
-                val targetName = pendingName ?: ""
+                if (pendingUrl == null) return
                 view.postDelayed({
                     if (token != seq) return@postDelayed
-                    if (isYangshipinHost(Uri.parse(targetUrl).host) && canInPage(targetUrl)) {
-                        view.evaluateJavascript(
-                            "window.__tvboxInPageGo && window.__tvboxInPageGo(" +
-                                "${quote(targetUrl)}, ${quote(targetName)}, $token)",
-                            null,
-                        )
-                    } else {
-                        view.evaluateJavascript(
-                            "window.__tvboxBoot && window.__tvboxBoot($token)",
-                            null,
-                        )
-                    }
+                    // 整页加载完成后，URL 里已经带正确的 pid，直接等视频出画。
+                    // 页内换台只在已经播放、且同页时才尝试，失败会回退到这里。
+                    view.evaluateJavascript(
+                        "window.__tvboxBoot && window.__tvboxBoot($token)",
+                        null,
+                    )
                 }, 350)
             }
 
@@ -740,6 +737,7 @@ private class WebViewLiveController(
 
     private fun handleReady(token: Int) {
         if (token != seq) return
+        if ((mode == Mode.FULL_LOAD || mode == Mode.RETRY) && !pageReady) return
         cancelTimeout()
         mode = Mode.IDLE
         pageReady = true
