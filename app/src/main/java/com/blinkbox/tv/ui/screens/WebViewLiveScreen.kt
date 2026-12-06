@@ -96,6 +96,10 @@ fun WebViewLiveScreen(
         return
     }
 
+    if (!embedded) {
+        LockLandscape()
+    }
+
     val context = LocalContext.current
     val controller = remember(channels, initialIndex) {
         WebViewLiveController(context, channels, initialIndex)

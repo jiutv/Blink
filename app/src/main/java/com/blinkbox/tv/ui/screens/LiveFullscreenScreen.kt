@@ -83,6 +83,8 @@ fun LiveFullscreenScreen(
         return
     }
 
+    LockLandscape()
+
     val context = LocalContext.current
     val accent = LocalAccent.current
     val focusRequester = remember { FocusRequester() }
