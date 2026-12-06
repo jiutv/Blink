@@ -28,7 +28,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -42,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -82,6 +87,7 @@ fun LiveScreen(
     onToggleFavorite: (LiveChannel) -> Unit,
     onFullscreen: (LiveChannel) -> Unit,
     onOpenConfig: () -> Unit,
+    onBack: () -> Unit,
     initialChannel: LiveChannel? = null,
     onChannelSelected: (LiveChannel) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -93,6 +99,8 @@ fun LiveScreen(
     var settingsOpen by remember { mutableStateOf(false) }
     var videoScale by remember { mutableStateOf("contain") }
     var playbackSpeed by remember { mutableStateOf(1f) }
+    var paused by remember { mutableStateOf(false) }
+    var webReloadSignal by remember { mutableStateOf(0) }
     val player = remember {
         ExoPlayer.Builder(context).build().apply {
             setAudioAttributes(
@@ -138,6 +146,7 @@ fun LiveScreen(
 
     LaunchedEffect(selected?.url) {
         val channel = selected ?: return@LaunchedEffect
+        paused = false
         onChannelSelected(channel)
         val index = groups.indexOfFirst { group ->
             group.channels.any { it.url == channel.url && it.name == channel.name }
@@ -160,6 +169,12 @@ fun LiveScreen(
             player.prepare()
             player.playWhenReady = true
         }
+    }
+
+    LaunchedEffect(paused, selected?.url) {
+        val channel = selected ?: return@LaunchedEffect
+        if (channel.isWebViewLive()) return@LaunchedEffect
+        if (paused) player.pause() else player.play()
     }
 
     val currentGroup = groups.getOrNull(groupIndex)
@@ -185,6 +200,21 @@ fun LiveScreen(
                         player = player,
                         videoScale = videoScale,
                         playbackSpeed = playbackSpeed,
+                        paused = paused,
+                        webReloadSignal = webReloadSignal,
+                        onBack = onBack,
+                        onTogglePause = { paused = !paused },
+                        onRefresh = {
+                            if (selected?.isWebViewLive() == true) {
+                                webReloadSignal += 1
+                            } else {
+                                runCatching {
+                                    player.prepare()
+                                    player.playWhenReady = !paused
+                                    if (!paused) player.play()
+                                }
+                            }
+                        },
                         onFullscreen = { selected?.let(onFullscreen) },
                         modifier = Modifier
                             .height(playerHeight)
