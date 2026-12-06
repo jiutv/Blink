@@ -41,6 +41,7 @@ import com.blinkbox.tv.data.SiteHealthStore
 import com.blinkbox.tv.data.SpiderRepository
 import com.blinkbox.tv.data.TvBoxApi
 import com.blinkbox.tv.model.Episode
+import com.blinkbox.tv.model.LiveChannel
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.ui.components.AmbientBackground
 import com.blinkbox.tv.ui.components.BottomBar
@@ -55,6 +56,7 @@ import com.blinkbox.tv.ui.screens.PlayerScreen
 import com.blinkbox.tv.ui.screens.SearchScreen
 import com.blinkbox.tv.ui.screens.SettingsScreen
 import com.blinkbox.tv.ui.screens.WebSandboxScreen
+import com.blinkbox.tv.ui.screens.WebViewLiveScreen
 import com.blinkbox.tv.ui.theme.BlinkTheme
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -68,6 +70,10 @@ sealed interface Screen {
     data object Settings : Screen
     data object ConfigManagement : Screen
     data class WebSandbox(val url: String) : Screen
+    data class WebViewLive(
+        val channels: List<LiveChannel>,
+        val index: Int,
+    ) : Screen
     data class Player(
         val item: MediaItem,
         val episodes: List<Episode>,
@@ -359,6 +365,15 @@ fun BlinkBoxRoot(
         return
     }
 
+    if (current is Screen.WebViewLive) {
+        WebViewLiveScreen(
+            channels = current.channels,
+            initialIndex = current.index,
+            onBack = { pop() },
+        )
+        return
+    }
+
     AmbientBackground(
         wallpaper = state.settings.wallpaper,
         motion = state.settings.ambientMotion,
@@ -431,11 +446,30 @@ fun BlinkBoxRoot(
                         onRetry = { vm.refreshLive(force = true) },
                         onToggleFavorite = { vm.toggleLiveFavorite(it) },
                         onPlay = { channel ->
-                            val urls = channel.urls.ifEmpty { listOf(channel.url) }
-                            val firstUrl = urls.firstOrNull().orEmpty()
-                            if (firstUrl.startsWith("webview://", ignoreCase = true)) {
-                                push(Screen.WebSandbox(firstUrl.substringAfter("webview://")))
+                            val isWebView = channel.url.trim()
+                                .startsWith("webview://", ignoreCase = true) ||
+                                channel.urls.any {
+                                    it.trim().startsWith("webview://", ignoreCase = true)
+                                }
+                            if (isWebView) {
+                                val group = state.liveGroups.firstOrNull { group ->
+                                    group.channels.any {
+                                        it.url == channel.url && it.name == channel.name
+                                    }
+                                }
+                                val webChannels = group?.channels
+                                    ?.filter {
+                                        it.url.trim()
+                                            .startsWith("webview://", ignoreCase = true)
+                                    }
+                                    .orEmpty()
+                                    .ifEmpty { listOf(channel) }
+                                val index = webChannels.indexOfFirst {
+                                    it.url == channel.url && it.name == channel.name
+                                }.takeIf { it >= 0 } ?: 0
+                                push(Screen.WebViewLive(webChannels, index))
                             } else {
+                                val urls = channel.urls.ifEmpty { listOf(channel.url) }
                                 push(
                                     Screen.Player(
                                         item = MediaItem(
@@ -538,6 +572,7 @@ fun BlinkBoxRoot(
                     )
 
                     is Screen.Player -> Unit // PlayerScreen 在 if(current is Screen.Player) 块单独渲染
+                    is Screen.WebViewLive -> Unit // WebViewLiveScreen 在 if(current is Screen.WebViewLive) 块单独渲染
                 }
             }
         }
