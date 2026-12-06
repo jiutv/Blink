@@ -49,6 +49,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // FongMi 的 Download/NetStore 使用 java.nio.file 与 java.time，minSdk 23 需要脱糖
+        isCoreLibraryDesugaringEnabled = true
     }
 
     buildFeatures {
@@ -94,6 +96,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.okhttp)
     implementation(libs.okhttp.dnsoverhttps)
+    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
     implementation(libs.quickjs.wrapper)
     implementation(libs.quickjs.wrapper.java)
     implementation(libs.jsoup)
@@ -106,6 +109,9 @@ dependencies {
     implementation("androidx.collection:collection:1.4.5")
     // Spider.dialog() 的 qrcode 字段需要本地生成二维码位图
     implementation("com.google.zxing:core:3.5.3")
+    // FongMi catvod 网络层的 Auth/Interceptor 依赖 Guava 的 HttpHeaders
+    implementation("com.google.guava:guava:33.8.0-android")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

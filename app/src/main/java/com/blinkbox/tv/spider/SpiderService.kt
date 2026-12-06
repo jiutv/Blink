@@ -119,6 +119,9 @@ class SpiderService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // :spider 独立进程没有 Application 初始化，Path/NetStore/Download 都依赖
+        // Runtime.context() 拿缓存目录，必须在任何 JAR 调用前注入本进程 Context。
+        com.github.catvod.Runtime.set(this)
         // Android 不允许主进程与 :spider 同时使用同一 WebView 数据目录。
         // 必须在任何 WebView 创建前设置独立后缀，否则 JAR 源里的 WebView 会直接抛
         // "Using WebView from more than one process at once"。
@@ -728,8 +731,9 @@ class SpiderService : Service() {
 
         try {
             spider.siteKey = siteKey
-            // 与 FongMi 对齐：init 前注入 net/local，JAR 才能在 init 里直接使用
-            spider.net = Net()
+            // 与 FongMi 对齐：init 前注入 net/local，JAR 才能在 init 里直接使用。
+            // 带 siteKey 才能让 net.cached() 的磁盘缓存按站点隔离。
+            spider.net = Net(null as Net.Cookies?, siteKey)
             spider.local = Local(siteKey.ifBlank { api })
             JarProxyBridge.bindSite(siteKey, key)
             JarProxyBridge.setRecent(key)
