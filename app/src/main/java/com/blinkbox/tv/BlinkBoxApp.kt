@@ -73,6 +73,8 @@ class BlinkBoxApp : Application(), ImageLoaderFactory {
         super.onCreate()
         instance = this
         com.blinkbox.tv.spider.js.AppContextHolder.init(this)
+        // JAR 兼容层（Path/Asset/Util.getIp 等）需要全局 Context
+        com.github.catvod.Runtime.set(this)
         runCatching { com.whl.quickjs.android.QuickJSLoader.init() }
             .onFailure { android.util.Log.e("BlinkBox", "QuickJS 初始化失败", it) }
     }
