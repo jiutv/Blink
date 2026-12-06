@@ -11,11 +11,15 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.provider.OpenableColumns
 import android.util.Rational
 import android.view.View
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -147,6 +151,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as ExoMediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
@@ -330,6 +335,12 @@ fun PlayerScreen(
     // 字幕设置（AVBox 同款：偏移 ±0.5s、字号 ±）
     var subtitleOffsetMs by remember { mutableIntStateOf(0) }
     var subtitleSizeDp by remember { mutableFloatStateOf(22f) }
+    // 字幕轨道：0 = 自动，1..n 对应 textGroups[n-1]
+    var subtitleIndex by remember { mutableIntStateOf(0) }
+    // 外挂字幕（SAF 选择）
+    var externalSubtitle by remember { mutableStateOf<Uri?>(null) }
+    var externalSubtitleName by remember { mutableStateOf("") }
+    var activeSource by remember { mutableStateOf<PlaybackSource?>(null) }
     // 字幕延迟：内置 SubtitleView 不支持偏移，延迟期间由 Compose 覆盖层在到点后显示
     var delayedCues by remember { mutableStateOf<List<Cue>>(emptyList()) }
     var lastShiftCues by remember { mutableStateOf<List<Cue>>(emptyList()) }
@@ -459,6 +470,9 @@ fun PlayerScreen(
     val audioGroups = currentTracks?.groups
         ?.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
         .orEmpty()
+    val textGroups = currentTracks?.groups
+        ?.filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
+        .orEmpty()
 
     // 退到后台（Home 键 / 切走 App）时暂停播放，回到前台再恢复；画中画不会触发 onStop，不受影响
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -508,12 +522,58 @@ fun PlayerScreen(
         player.setPlaybackSpeed(speed)
     }
 
-    fun toggleSubtitles() {
-        subtitles = !subtitles
-        player.trackSelectionParameters = player.trackSelectionParameters
+    fun trackLabel(group: Tracks.Group, fallback: Int): String {
+        val format = group.mediaTrackGroup.takeIf { it.length > 0 }?.getFormat(0)
+        val name = format?.label?.takeIf { it.isNotBlank() }
+            ?: format?.language?.takeIf { it.isNotBlank() && it != "und" }
+        return name ?: "字幕 $fallback"
+    }
+
+    fun applySubtitleSelection() {
+        val builder = player.trackSelectionParameters
             .buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitles)
-            .build()
+        if (subtitles) {
+            val group = textGroups.getOrNull(subtitleIndex - 1)
+            if (group != null) {
+                builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
+            } else {
+                builder.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            }
+        }
+        player.trackSelectionParameters = builder.build()
+    }
+
+    fun toggleSubtitles() {
+        subtitles = !subtitles
+        subtitleIndex = if (subtitles && textGroups.isNotEmpty()) 1 else 0
+        applySubtitleSelection()
+    }
+
+    fun cycleSubtitle() {
+        if (textGroups.isEmpty()) {
+            toggleSubtitles()
+            return
+        }
+        when {
+            !subtitles -> {
+                subtitles = true
+                subtitleIndex = 1
+            }
+            subtitleIndex >= textGroups.size -> {
+                subtitles = false
+                subtitleIndex = 0
+            }
+            else -> subtitleIndex += 1
+        }
+        applySubtitleSelection()
+    }
+
+    fun subtitleTrackLabel(): String = when {
+        !subtitles -> "关"
+        textGroups.isEmpty() -> "开（无内嵌）"
+        subtitleIndex <= 0 -> "自动"
+        else -> trackLabel(textGroups[subtitleIndex - 1], subtitleIndex)
     }
 
     // ── 字幕偏移 + 字号（每次变了实时 apply 到 SubtitleView） ──
@@ -559,6 +619,7 @@ fun PlayerScreen(
     }
 
     fun startSource(source: PlaybackSource, positionMs: Long) {
+        activeSource = source
         // 只在新片源自带 timeshift 时更新回看模板；时移重播返回的地址不含 timeshift，沿用原模板
         source.timeshift?.takeIf { it.isValid(System.currentTimeMillis()) }?.let { config ->
             timeshiftConfig = config
@@ -568,6 +629,17 @@ fun PlayerScreen(
         val dataSource = OkHttpDataSource.Factory(PlaybackHttp.client)
             .setDefaultRequestProperties(com.blinkbox.tv.data.UserAgents.resolveHeaders(source.headers))
         val itemBuilder = ExoMediaItem.Builder().setUri(source.url)
+        externalSubtitle?.let { uri ->
+            itemBuilder.setSubtitleConfigurations(
+                listOf(
+                    ExoMediaItem.SubtitleConfiguration.Builder(uri)
+                        .setMimeType(subtitleMimeType(uri, externalSubtitleName))
+                        .setLanguage("und")
+                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                        .build(),
+                ),
+            )
+        }
         source.drm?.let { drm ->
             val scheme = when {
                 drm.type.contains("playready", true) -> C.PLAYREADY_UUID
@@ -595,6 +667,26 @@ fun PlayerScreen(
         // 后台时只准备好不发声，回前台再继续
         player.playWhenReady = !appInBackground
         player.setPlaybackSpeed(speed)
+    }
+
+    // 外挂字幕：选择后重新构建 MediaItem 并保持当前进度
+    val subtitlePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            externalSubtitle = uri
+            externalSubtitleName = querySubtitleName(context, uri)
+            subtitles = true
+            subtitleIndex = 0
+            applySubtitleSelection()
+            activeSource?.let { startSource(it, player.currentPosition) }
+        }
     }
 
     /** 请求 timeshift 模板在某个时间点的真实地址；接口可能直接返回播放列表。 */
@@ -2154,6 +2246,12 @@ fun PlayerScreen(
                     autoPreload = autoPreload,
                     subtitles = subtitles,
                     audioCount = audioGroups.size,
+                    subtitleTrackLabel = subtitleTrackLabel(),
+                    externalSubtitleLabel = if (externalSubtitle != null) {
+                        externalSubtitleName.ifBlank { "已加载" }
+                    } else {
+                        "未选择"
+                    },
                     resizeMode = resizeMode,
                     decoderPref = decoderPref,
                     subtitleOffsetMs = subtitleOffsetMs,
@@ -2169,6 +2267,12 @@ fun PlayerScreen(
                     onAutoNext = { autoNext = !autoNext },
                     onAutoPreload = { autoPreload = !autoPreload },
                     onSubtitles = { toggleSubtitles() },
+                    onSubtitleTrack = { cycleSubtitle() },
+                    onPickSubtitle = {
+                        runCatching {
+                            subtitlePicker.launch(arrayOf("text/*", "application/x-subrip", "*/*"))
+                        }
+                    },
                     onAudio = { cycleAudio() },
                     onResize = { resizeMode = it },
                     onDecoder = {
@@ -2391,6 +2495,29 @@ private fun formatTime(ms: Int): String {
 private fun formatClock(epochMs: Long): String =
     java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
         .format(java.util.Date(epochMs))
+
+/** 取 SAF 选中文件的显示名，失败时返回空串。 */
+private fun querySubtitleName(context: Context, uri: Uri): String = runCatching {
+    context.contentResolver
+        .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (index >= 0) cursor.getString(index) else null
+        }
+}.getOrNull().orEmpty()
+
+/** 按文件名后缀推断外挂字幕 MIME。 */
+private fun subtitleMimeType(uri: Uri, name: String): String {
+    val lower = name.lowercase().ifBlank { uri.toString().lowercase() }
+    return when {
+        lower.endsWith(".ass") || lower.endsWith(".ssa") -> MimeTypes.TEXT_SSA
+        lower.endsWith(".vtt") -> MimeTypes.TEXT_VTT
+        lower.endsWith(".ttml") || lower.endsWith(".dfxp") -> MimeTypes.APPLICATION_TTML
+        lower.endsWith(".sub") -> MimeTypes.APPLICATION_SUBRIP
+        else -> MimeTypes.APPLICATION_SUBRIP
+    }
+}
 
 // 画面比例选项（侧边按钮与设置面板共用）
 private val ResizeOptions = listOf(
@@ -3681,6 +3808,8 @@ private fun PlaybackSettingsSheet(
     autoPreload: Boolean,
     subtitles: Boolean,
     audioCount: Int,
+    subtitleTrackLabel: String,
+    externalSubtitleLabel: String,
     resizeMode: Int,
     decoderPref: String,
     subtitleOffsetMs: Int,
@@ -3693,6 +3822,8 @@ private fun PlaybackSettingsSheet(
     onAutoNext: () -> Unit,
     onAutoPreload: () -> Unit,
     onSubtitles: () -> Unit,
+    onSubtitleTrack: () -> Unit,
+    onPickSubtitle: () -> Unit,
     onAudio: () -> Unit,
     onResize: (Int) -> Unit,
     onDecoder: (String) -> Unit,
@@ -3841,6 +3972,10 @@ private fun PlaybackSettingsSheet(
                     GroupHeader("📝 字幕")
                     Spacer(Modifier.height(8.dp))
                     SettingRow("字幕", if (subtitles) "开" else "关", accent, onSubtitles)
+                    Spacer(Modifier.height(4.dp))
+                    SettingRow("字幕轨道", subtitleTrackLabel, accent, onSubtitleTrack)
+                    Spacer(Modifier.height(4.dp))
+                    SettingRow("外挂字幕", externalSubtitleLabel, accent, onPickSubtitle)
                     Spacer(Modifier.height(10.dp))
 
                     Row(
