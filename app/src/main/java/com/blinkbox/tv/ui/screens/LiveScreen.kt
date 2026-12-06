@@ -101,7 +101,9 @@ fun LiveScreen(
     }
     LaunchedEffect(groups) {
         if (selected == null) {
-            selected = groups.firstOrNull { it.channels.isNotEmpty() }?.channels?.firstOrNull()
+            selected = groups.asSequence()
+                .flatMap { it.channels.asSequence() }
+                .firstOrNull { it.url.isNotBlank() && !it.url.startsWith("webview://", true) }
         }
     }
     LaunchedEffect(selected?.url) {
@@ -206,7 +208,13 @@ fun LiveScreen(
                                 favorite = key in favorites,
                                 modifier = Modifier.width(cardWidth),
                                 onToggleFavorite = { onToggleFavorite(channel) },
-                                onClick = { selected = channel },
+                                onClick = {
+                                if (channel.url.startsWith("webview://", ignoreCase = true)) {
+                                    onPlay(channel)
+                                } else {
+                                    selected = channel
+                                }
+                            },
                             )
                         }
                     }

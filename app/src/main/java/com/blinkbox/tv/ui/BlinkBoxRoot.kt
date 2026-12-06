@@ -432,26 +432,31 @@ fun BlinkBoxRoot(
                         onToggleFavorite = { vm.toggleLiveFavorite(it) },
                         onPlay = { channel ->
                             val urls = channel.urls.ifEmpty { listOf(channel.url) }
-                            push(
-                                Screen.Player(
-                                    item = MediaItem(
-                                        id = "live-${channel.name}",
-                                        name = channel.name,
-                                        siteKey = "live",
-                                        siteName = "直播",
-                                        remarks = channel.group,
-                                        artSeed = channel.artSeed,
+                            val firstUrl = urls.firstOrNull().orEmpty()
+                            if (firstUrl.startsWith("webview://", ignoreCase = true)) {
+                                push(Screen.WebSandbox(firstUrl.substringAfter("webview://")))
+                            } else {
+                                push(
+                                    Screen.Player(
+                                        item = MediaItem(
+                                            id = "live-${channel.name}",
+                                            name = channel.name,
+                                            siteKey = "live",
+                                            siteName = "直播",
+                                            remarks = channel.group,
+                                            artSeed = channel.artSeed,
+                                        ),
+                                        episodes = urls.mapIndexed { index, url ->
+                                            Episode(
+                                                if (urls.size > 1) "线路${index + 1}" else channel.name,
+                                                url,
+                                                channel.group,
+                                            )
+                                        },
+                                        index = 0,
                                     ),
-                                    episodes = urls.mapIndexed { index, url ->
-                                        Episode(
-                                            if (urls.size > 1) "线路${index + 1}" else channel.name,
-                                            url,
-                                            channel.group,
-                                        )
-                                    },
-                                    index = 0,
-                                ),
-                            )
+                                )
+                            }
                         },
                         modifier = contentModifier,
                     )
