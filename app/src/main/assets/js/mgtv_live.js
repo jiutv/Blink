@@ -1,0 +1,244 @@
+(function () {
+  if (window.__bbMgtvLiveInstalled) return;
+  window.__bbMgtvLiveInstalled = 1;
+  window.__bbFit = window.__bbFit || "contain";
+  window.__bbSpeed = window.__bbSpeed || 1;
+
+  var CSS_ID = "bb-mgtv-live-css";
+  var fitMode = window.__bbFit;
+  var speed = window.__bbSpeed;
+  var readyTimer = 0;
+
+  function callNative(fn, token) {
+    try {
+      TvboxWebLive[fn](token);
+    } catch (e) {}
+  }
+
+  function cssOnce() {
+    if (document.getElementById(CSS_ID)) return;
+    var style = document.createElement("style");
+    style.id = CSS_ID;
+    style.textContent =
+      "html,body{background:#000!important;overflow:hidden!important;}" +
+      "video{position:fixed!important;left:0!important;top:0!important;" +
+      "width:100vw!important;height:100vh!important;max-width:none!important;" +
+      "max-height:none!important;min-width:0!important;min-height:0!important;" +
+      "margin:0!important;padding:0!important;border:none!important;" +
+      "object-fit:contain!important;object-position:center center!important;" +
+      "transform:none!important;zoom:1!important;background:#000!important;" +
+      "z-index:2147483646!important;}" +
+      "mango-centerstatelayer,mango-kernel-layer,mango-vip-layer," +
+      "mango-centerStateLayer,mango-kerne-layer,mango-vip-layer," +
+      ".mgtv-live-player .player-layer,.mgtv-live-player .player-mask," +
+      ".mgtv-live-player .player-loading,[class*='video-ad'],[class*='ad-player']," +
+      ".ad-container,.mgtv-ad{display:none!important;visibility:hidden!important;}" +
+      "[class*='top-header'],[class*='header-v2'],[class*='footer']," +
+      "[class*='download'],[class*='recommend'],[class*='sidebar']" +
+      "{display:none!important;}" +
+      "video::-webkit-media-controls{display:none!important}";
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function visibleArea(el) {
+    if (!el) return 0;
+    var w = el.clientWidth || 0;
+    var h = el.clientHeight || 0;
+    return w * h;
+  }
+
+  function videoEl() {
+    var list = document.querySelectorAll("video");
+    var best = null;
+    var area = 0;
+    for (var i = 0; i < list.length; i++) {
+      var a = visibleArea(list[i]);
+      if (a > area) {
+        area = a;
+        best = list[i];
+      }
+    }
+    return best || (list.length ? list[0] : null);
+  }
+
+  function fitVideo(v) {
+    if (!v) return;
+    try {
+      v.removeAttribute("width");
+      v.removeAttribute("height");
+      v.controls = false;
+      v.setAttribute("playsinline", "");
+      v.setAttribute("webkit-playsinline", "true");
+    } catch (e) {}
+    v.style.setProperty("object-fit", fitMode || "contain", "important");
+    v.style.setProperty("position", "fixed", "important");
+    v.style.setProperty("left", "0", "important");
+    v.style.setProperty("top", "0", "important");
+    v.style.setProperty("width", "100vw", "important");
+    v.style.setProperty("height", "100vh", "important");
+    v.style.setProperty("z-index", "2147483646", "important");
+    v.style.setProperty("background", "#000", "important");
+  }
+
+  function applyPlayback(v) {
+    if (!v) return;
+    try {
+      v.playbackRate = speed || 1;
+    } catch (e) {}
+  }
+
+  function layout() {
+    cssOnce();
+    var v = videoEl();
+    if (!v) return false;
+    fitVideo(v);
+    applyPlayback(v);
+    return true;
+  }
+
+  function normalize(text) {
+    return (text || "").replace(/\s+/g, "").trim();
+  }
+
+  function looksClickable(el) {
+    if (!el || !el.tagName) return false;
+    var cls = String(el.className || "");
+    if (/player/i.test(cls)) return false;
+    return el.tagName === "A" ||
+      /channel|item|tab|nav|list/i.test(cls) ||
+      el.getAttribute("role") === "button";
+  }
+
+  function fireClick(el) {
+    try {
+      el.click();
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function clickChannel(name) {
+    var target = normalize(name);
+    if (!target) return false;
+    var selectors = [
+      "[class*='channel'] a",
+      "[class*='channel'] li",
+      "[class*='channel'] div",
+      "[class*='channel'] span",
+      "[class*='list'] a",
+      "[class*='list'] li",
+      "a",
+      "div",
+      "span",
+      "li"
+    ];
+    var best = null;
+    for (var s = 0; s < selectors.length && !best; s++) {
+      var nodes = document.querySelectorAll(selectors[s]);
+      for (var i = 0; i < nodes.length; i++) {
+        var node = nodes[i];
+        if (normalize(node.textContent) !== target) continue;
+        if (node.closest(".mgtv-live-player,.player-container,[class*='player-'],[class*='livePlayer']")) continue;
+        best = node;
+        break;
+      }
+    }
+    if (!best) return false;
+
+    var clickable = best;
+    for (var depth = 0; depth < 6 && clickable; depth++) {
+      if (looksClickable(clickable)) {
+        if (fireClick(clickable)) return true;
+      }
+      clickable = clickable.parentElement;
+    }
+    return fireClick(best);
+  }
+
+  function waitReady(token) {
+    if (readyTimer) clearInterval(readyTimer);
+    var tries = 0;
+    readyTimer = setInterval(function () {
+      if (window.__bbMgtvSwitchAt &&
+          Date.now() - window.__bbMgtvSwitchAt < 1800) {
+        return;
+      }
+      var v = videoEl();
+      if (v) {
+        layout();
+        if (v.readyState >= 2) {
+          clearInterval(readyTimer);
+          readyTimer = 0;
+          window.__bbMgtvSwitchAt = 0;
+          callNative("onReady", token);
+          return;
+        }
+      }
+      if (++tries > 120) {
+        clearInterval(readyTimer);
+        readyTimer = 0;
+      }
+    }, 250);
+  }
+
+  window.__tvboxBoot = function (seq, name) {
+    window.__bbSeq = seq;
+    cssOnce();
+    layout();
+    if (name) clickChannel(name);
+    waitReady(seq);
+    setInterval(layout, 1000);
+  };
+
+  window.__tvboxInPageGo = function (url, name, seq) {
+    window.__bbSeq = seq;
+    window.__bbMgtvSwitchAt = Date.now();
+    if (clickChannel(name)) {
+      callNative("onSwitchAccepted", seq);
+      waitReady(seq);
+    } else {
+      window.__bbMgtvSwitchAt = 0;
+      callNative("onSwitchFailed", seq);
+    }
+  };
+
+  window.__tvboxPause = function () {
+    window.__bbMediaPaused = 1;
+    var list = document.querySelectorAll("video");
+    for (var i = 0; i < list.length; i++) {
+      try {
+        list[i].pause();
+      } catch (e) {}
+    }
+  };
+
+  window.__tvboxPlay = function () {
+    window.__bbMediaPaused = 0;
+    var v = videoEl();
+    if (v) {
+      try {
+        v.play();
+      } catch (e) {}
+    }
+  };
+
+  window.__tvboxSetScale = function (mode) {
+    fitMode = mode === "cover" ? "cover" : mode === "fill" ? "fill" : "contain";
+    window.__bbFit = fitMode;
+    layout();
+  };
+
+  window.__tvboxSetSpeed = function (value) {
+    var parsed = parseFloat(value);
+    speed = isFinite(parsed) && parsed > 0 ? parsed : 1;
+    window.__bbSpeed = speed;
+    applyPlayback(videoEl());
+  };
+
+  window.__tvboxRelayout = function () {
+    layout();
+  };
+
+  cssOnce();
+})();

@@ -455,11 +455,7 @@ private class WebViewLiveController(
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val script: String by lazy {
-        runCatching {
-            context.assets.open("js/ysp_live.js").bufferedReader().use { it.readText() }
-        }.getOrDefault("")
-    }
+    private val scripts = mutableMapOf<String, String>()
 
     private var webView: WebView? = null
     private var seq = 0
@@ -556,7 +552,8 @@ private class WebViewLiveController(
                     // 整页加载完成后，URL 里已经带正确的 pid，直接等视频出画。
                     // 页内换台只在已经播放、且同页时才尝试，失败会回退到这里。
                     view.evaluateJavascript(
-                        "window.__tvboxBoot && window.__tvboxBoot($token)",
+                        "window.__tvboxBoot && window.__tvboxBoot(" +
+                            "$token, ${quote(pendingName ?: channels.getOrNull(currentIndex)?.name.orEmpty())})",
                         null,
                     )
                 }, 350)
@@ -871,6 +868,8 @@ private class WebViewLiveController(
     }
 
     private fun injectScripts() {
+        val url = webView?.url ?: pendingUrl ?: channels.getOrNull(currentIndex)?.url
+        val script = scriptFor(url)
         if (script.isBlank()) return
         webView?.evaluateJavascript(script, null)
         webView?.evaluateJavascript(
@@ -886,6 +885,16 @@ private class WebViewLiveController(
                 "window.__tvboxPause && window.__tvboxPause()",
                 null,
             )
+        }
+    }
+
+    private fun scriptFor(url: String?): String {
+        val host = runCatching { Uri.parse(url.orEmpty()).host }.getOrNull()
+        val asset = if (isMgtvHost(host)) "js/mgtv_live.js" else "js/ysp_live.js"
+        return scripts.getOrPut(asset) {
+            runCatching {
+                context.assets.open(asset).bufferedReader().use { it.readText() }
+            }.getOrDefault("")
         }
     }
 
@@ -925,7 +934,8 @@ private class WebViewLiveController(
     }
 
     private fun canInPage(targetUrl: String): Boolean {
-        if (!isYangshipinHost(Uri.parse(targetUrl).host)) return false
+        val targetHost = Uri.parse(targetUrl).host
+        if (!isYangshipinHost(targetHost) && !isMgtvHost(targetHost)) return false
         val current = webView?.url ?: return false
         val currentUri = runCatching { Uri.parse(current) }.getOrNull() ?: return false
         val targetUri = runCatching { Uri.parse(targetUrl) }.getOrNull() ?: return false
@@ -943,12 +953,19 @@ private class WebViewLiveController(
         val h = host?.lowercase() ?: return false
         return h == "yangshipin.cn" || h.endsWith(".yangshipin.cn") ||
             h == "cctv.com" || h.endsWith(".cctv.com") ||
-            h == "cctv.cn" || h.endsWith(".cctv.cn")
+            h == "cctv.cn" || h.endsWith(".cctv.cn") ||
+            h == "mgtv.com" || h.endsWith(".mgtv.com") ||
+            h == "hitv.com" || h.endsWith(".hitv.com")
     }
 
     private fun isYangshipinHost(host: String?): Boolean {
         val h = host?.lowercase() ?: return false
         return h == "yangshipin.cn" || h.endsWith(".yangshipin.cn")
+    }
+
+    private fun isMgtvHost(host: String?): Boolean {
+        val h = host?.lowercase() ?: return false
+        return h == "mgtv.com" || h.endsWith(".mgtv.com")
     }
 
     private fun sameSiteHost(host: String?): String =
