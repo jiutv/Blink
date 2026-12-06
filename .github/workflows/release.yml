@@ -39,7 +39,17 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: "platform-tools platforms;android-37 build-tools;37.0.0"
+          packages: "platform-tools"
+
+      - name: Install SDK 37
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          if sdkmanager --list 2>/dev/null | grep -q "platforms;android-37"; then
+            sdkmanager "platforms;android-37" "build-tools;37.0.0"
+          else
+            sdkmanager --channel=3 "platforms;android-37" "build-tools;37.0.0"
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
