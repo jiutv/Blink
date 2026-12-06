@@ -33,6 +33,13 @@ object SpiderDebug {
         sink?.invoke((message ?: "") + " " + (error ?: ""))
     }
 
+    /** FongMi catvod 里 `SpiderDebug.log(Throwable)` 的单参重载。 */
+    @JvmStatic
+    fun log(error: Throwable?) {
+        Log.d(TAG, "", error)
+        sink?.invoke(error?.toString().orEmpty())
+    }
+
     @JvmStatic
     fun setDebug(enabled: Boolean) {
         // 日志级别由系统控制，这里保持签名兼容
