@@ -15,6 +15,9 @@ def storePass = System.getenv('KEYSTORE_PASSWORD') ?: localProps['storePassword'
 def keyAliasName = System.getenv('KEY_ALIAS') ?: localProps['keyAlias']
 def keyPass = System.getenv('KEY_PASSWORD') ?: localProps['keyPassword'] ?: storePass
 
+def vCode = (project.findProperty('versionCode') ?: '563').toString()
+def vName = (project.findProperty('versionName') ?: '5.6.3').toString()
+
 android {
     namespace = 'com.fongmi.android.tv'
 
@@ -24,8 +27,8 @@ android {
         applicationId "com.fongmi.android.tv"
         minSdk libs.versions.minSdk.get().toInteger()
         targetSdk libs.versions.targetSdk.get().toInteger()
-        versionCode (project.findProperty('versionCode') ?: '563').toInteger()
-        versionName (project.findProperty('versionName') ?: '5.6.3').toString()
+        versionCode vCode.toInteger()
+        versionName vName
         javaCompileOptions {
             annotationProcessorOptions {
                 arguments = ["room.schemaLocation": "$projectDir/schemas".toString(), "eventBusIndex": "com.fongmi.android.tv.event.EventIndex"]
