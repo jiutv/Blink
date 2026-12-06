@@ -111,16 +111,37 @@
 
   function fireClick(el) {
     try {
-      el.click();
+      var event = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        view: window
+      });
+      el.dispatchEvent(event);
       return true;
     } catch (e) {
-      return false;
+      try {
+        el.click();
+        return true;
+      } catch (ignored) {
+        return false;
+      }
     }
   }
 
   function clickChannel(name) {
     var target = normalize(name);
     if (!target) return false;
+
+    // 芒果直播频道项结构固定：a.channel > .right-side > .name
+    var anchors = document.querySelectorAll("a.channel");
+    for (var a = 0; a < anchors.length; a++) {
+      var anchor = anchors[a];
+      var nameNode = anchor.querySelector(".name");
+      if (normalize(nameNode ? nameNode.textContent : anchor.textContent) === target) {
+        return fireClick(anchor);
+      }
+    }
+
     var selectors = [
       "[class*='channel'] a",
       "[class*='channel'] li",
@@ -139,7 +160,9 @@
       for (var i = 0; i < nodes.length; i++) {
         var node = nodes[i];
         if (normalize(node.textContent) !== target) continue;
-        if (node.closest(".mgtv-live-player,.player-container,[class*='player-'],[class*='livePlayer']")) continue;
+        try {
+          if (node.closest(".mgtv-live-player,.player-container,[class*='player-'],[class*='livePlayer']")) continue;
+        } catch (e) {}
         best = node;
         break;
       }
@@ -186,9 +209,17 @@
     window.__bbSeq = seq;
     cssOnce();
     layout();
-    if (name) clickChannel(name);
     waitReady(seq);
     setInterval(layout, 1000);
+    if (name) {
+      // 频道列表可能比页面 onPageFinished 晚一点渲染，最多重试 3 秒
+      var tries = 0;
+      var clickTimer = setInterval(function () {
+        if (clickChannel(name) || ++tries >= 10) {
+          clearInterval(clickTimer);
+        }
+      }, 300);
+    }
   };
 
   window.__tvboxInPageGo = function (url, name, seq) {

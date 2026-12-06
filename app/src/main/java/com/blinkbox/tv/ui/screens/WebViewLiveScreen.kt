@@ -889,8 +889,17 @@ private class WebViewLiveController(
     }
 
     private fun scriptFor(url: String?): String {
-        val host = runCatching { Uri.parse(url.orEmpty()).host }.getOrNull()
-        val asset = if (isMgtvHost(host)) "js/mgtv_live.js" else "js/ysp_live.js"
+        val candidates = listOfNotNull(
+            url,
+            webView?.url,
+            pendingUrl,
+            channels.getOrNull(currentIndex)?.url,
+        )
+        val mgtv = candidates.any { candidate ->
+            val host = runCatching { Uri.parse(candidate).host }.getOrNull()
+            isMgtvHost(host)
+        }
+        val asset = if (mgtv) "js/mgtv_live.js" else "js/ysp_live.js"
         return scripts.getOrPut(asset) {
             runCatching {
                 context.assets.open(asset).bufferedReader().use { it.readText() }
