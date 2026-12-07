@@ -970,6 +970,11 @@ private val channelLogoColors = listOf(
 private fun channelLogoColor(name: String): Color =
     channelLogoColors[(name.hashCode() and 0x7FFFFFFF) % channelLogoColors.size]
 
-internal fun LiveChannel.isWebViewLive(): Boolean =
-    url.trim().startsWith("webview://", ignoreCase = true) ||
-        urls.any { it.trim().startsWith("webview://", ignoreCase = true) }
+internal fun LiveChannel.isWebViewLive(): Boolean {
+    fun isWeb(raw: String): Boolean {
+        val text = raw.trim()
+        return text.startsWith("webview://", ignoreCase = true) ||
+            text.startsWith("video://", ignoreCase = true)
+    }
+    return isWeb(url) || urls.any { isWeb(it) }
+}

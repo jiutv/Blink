@@ -964,7 +964,8 @@ private class WebViewLiveController(
             h == "mgtv.com" || h.endsWith(".mgtv.com") ||
             h == "hitv.com" || h.endsWith(".hitv.com") ||
             h == "nmtv.cn" || h.endsWith(".nmtv.cn") ||
-            h == "ngcz.tv" || h.endsWith(".ngcz.tv")
+            h == "ngcz.tv" || h.endsWith(".ngcz.tv") ||
+            h == "hebtv.com" || h.endsWith(".hebtv.com")
     }
 
     private fun isYangshipinHost(host: String?): Boolean {
@@ -982,10 +983,10 @@ private class WebViewLiveController(
 
     private fun webUrl(raw: String): String {
         val text = raw.trim()
-        return if (text.startsWith("webview://", ignoreCase = true)) {
-            text.substring(10).trim()
-        } else {
-            text
+        return when {
+            text.startsWith("webview://", ignoreCase = true) -> text.substring(10).trim()
+            text.startsWith("video://", ignoreCase = true) -> text.substring(8).trim()
+            else -> text
         }
     }
 
