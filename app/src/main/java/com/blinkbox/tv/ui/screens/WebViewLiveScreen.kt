@@ -894,10 +894,10 @@ private class WebViewLiveController(
         val host = pageUrl?.let {
             runCatching { Uri.parse(webUrl(it)).host }.getOrNull()
         }
-        val asset = when {
-            isYangshipinHost(host) -> "js/ysp_live.js"
-            isMgtvHost(host) -> "js/mgtv_live.js"
-            else -> "js/web_live.js"
+        val asset = if (isYangshipinHost(host)) {
+            "js/ysp_live.js"
+        } else {
+            "js/web_live.js"
         }
         return scripts.getOrPut(asset) {
             runCatching {
@@ -971,11 +971,6 @@ private class WebViewLiveController(
     private fun isYangshipinHost(host: String?): Boolean {
         val h = host?.lowercase() ?: return false
         return h == "yangshipin.cn" || h.endsWith(".yangshipin.cn")
-    }
-
-    private fun isMgtvHost(host: String?): Boolean {
-        val h = host?.lowercase() ?: return false
-        return h == "mgtv.com" || h.endsWith(".mgtv.com")
     }
 
     private fun sameSiteHost(host: String?): String =

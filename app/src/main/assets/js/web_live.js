@@ -6,12 +6,8 @@
  *   - 内蒙古台  https://www.nmtv.cn/liveTv
  *   - 南国郴州  https://www.ngcz.tv/folder83/folder86
  *
- * 做三件事：
- *   1. 把页面里的 <video> 接管成铺满 WebView 的固定层；
- *   2. 隐藏页面自带的导航、侧栏、推荐等框架元素（保留频道 DOM 便于点击）；
- *   3. 按频道名在页面里找到对应频道项并触发点击，实现页内换台。
- *
- * 站点差异通过 host 配置和少量选择器处理，未识别的站点走通用兜底。
+ * 布局方式和 ysp_live.js 一致：把播放器盒子钉在视口里，视频用绝对定位填充。
+ * 不直接把 <video> 设成 position:fixed，避免部分 Android WebView 出现黑屏。
  */
 (function () {
   if (window.__bbWebLiveInstalled) return;
@@ -19,6 +15,7 @@
   window.__bbFit = window.__bbFit || "contain";
   window.__bbSpeed = window.__bbSpeed || 1;
 
+  var BOX_ATTR = "data-bb-box";
   var CSS_ID = "bb-web-live-css";
   var fitMode = window.__bbFit;
   var speed = window.__bbSpeed;
@@ -43,65 +40,35 @@
     } catch (e) {}
   }
 
-  // 站点专属样式：把播放器容器接管成铺满视口。
   function siteCss() {
-    if (isNmtvHost()) {
-      return (
-        ".live-tv{position:fixed!important;left:0!important;top:0!important;" +
-        "width:100vw!important;height:100vh!important;margin:0!important;" +
-        "background:#000!important;z-index:2147483645!important;}" +
-        ".live-tv .inner{width:100%!important;height:100%!important;display:block!important;}" +
-        ".live-tv .video-box{width:100%!important;height:100%!important;}" +
-        ".live-tv .video-player{position:fixed!important;left:0!important;top:0!important;" +
-        "width:100vw!important;height:100vh!important;background:#000!important;" +
-        "z-index:2147483646!important;}" +
-        ".live-tv .video-player .video-inner,.live-tv .video-player video{" +
-        "width:100%!important;height:100%!important;}" +
-        ".live-tv .live-bar,.live-tv .tv-list{visibility:hidden!important;" +
-        "pointer-events:none!important;}"
-      );
-    }
-    if (isNgczHost()) {
-      return (
-        ".videoDiv{position:fixed!important;left:0!important;top:0!important;" +
-        "width:100vw!important;height:100vh!important;background:#000!important;" +
-        "z-index:2147483645!important;}" +
-        "#playercontainer{width:100%!important;height:100%!important;}" +
-        "#playercontainer video,#playercontainer .cyberplayer{" +
-        "width:100%!important;height:100%!important;}" +
-        ".header,.footer,.support_div_big,.support_second_div,.nav_div," +
-        ".program_div,.channel_div,.video_info,.share_div{visibility:hidden!important;" +
-        "pointer-events:none!important;}"
-      );
-    }
+    var hide =
+      "header,.top-header,.m-topheader,.footer,.mgtv-header," +
+      "[class*='top-header'],[class*='header-v2'],[class*='site-header']," +
+      "[class*='footer'],[class*='download'],[class*='recommend']," +
+      "[class*='sidebar'],[class*='side-bar']";
     if (isMgtvHost()) {
-      return (
-        ".live-channel,.live-channel .content,.live-channel .content .player-container," +
-        ".live-channel .content .player-container .player," +
-        ".live-channel .content .player-container .player .client-only," +
-        ".live-channel .content .player-container .player .mgtv-live-player{" +
-        "position:fixed!important;left:0!important;top:0!important;" +
-        "width:100vw!important;height:100vh!important;max-width:none!important;" +
-        "max-height:none!important;min-height:0!important;margin:0!important;" +
-        "padding:0!important;border-radius:0!important;overflow:visible!important;" +
-        "display:block!important;background:#000!important;z-index:2147483645!important;}" +
-        ".channel-left-list,.channel-left-list__header,.m-topheader," +
+      hide += ",.channel-left-list,.channel-left-list__header," +
         ".live-channel .content .player-container .channels," +
         ".live-channel .content .bg-layer,.live-channel .content .bg-decorator," +
         ".live-channel .content .player-container .player .jump-btn," +
-        ".mgtv-player-aside,.side-floatbtn,.hitv_footer,.mango-control-bar{" +
-        "visibility:hidden!important;pointer-events:none!important;}"
-      );
+        ".mgtv-player-aside,.side-floatbtn,.hitv_footer,.mango-control-bar";
+    } else if (isNmtvHost()) {
+      hide += ",.live-tv .live-bar,.live-tv .tv-list,.recommend-column";
+    } else if (isNgczHost()) {
+      hide += ",.support_div_big,.support_second_div,.nav_div,.program_div," +
+        ".channel_div,.video_info,.share_div";
     }
-    // 通用站点：只保留常见的播放器容器铺满。
-    return (
-      ".player,.video-player,.video-area,.live-player,.mg-player,.videoDiv," +
-      "#playercontainer{position:fixed!important;left:0!important;top:0!important;" +
-      "width:100vw!important;height:100vh!important;max-width:none!important;" +
-      "max-height:none!important;min-height:0!important;margin:0!important;" +
-      "padding:0!important;border-radius:0!important;overflow:visible!important;" +
-      "background:#000!important;z-index:2147483645!important;}"
-    );
+    return "html,body{background:#000!important;overflow:hidden!important;" +
+      "margin:0!important;padding:0!important;width:100%!important;height:100%!important;" +
+      "transform:none!important;filter:none!important;perspective:none!important;" +
+      "contain:none!important;clip:auto!important;clip-path:none!important;}" +
+      "video{object-fit:contain!important;object-position:center center!important;" +
+      "transform:none!important;zoom:1!important;background:#000!important;}" +
+      "video::-webkit-media-controls{display:none!important}" +
+      ".vjs-control-bar,.vjs-big-play-button,.vjs-loading-spinner,.vjs-poster{" +
+      "display:none!important;}" +
+      hide + "{display:none!important;visibility:hidden!important;" +
+      "pointer-events:none!important;}";
   }
 
   function cssOnce(doc) {
@@ -109,30 +76,10 @@
     if (doc.getElementById(CSS_ID)) return;
     var style = doc.createElement("style");
     style.id = CSS_ID;
-    style.textContent =
-      "html,body{background:#000!important;overflow:hidden!important;" +
-      "transform:none!important;filter:none!important;perspective:none!important;" +
-      "contain:none!important;clip:auto!important;clip-path:none!important;}" +
-      "video{position:fixed!important;left:0!important;top:0!important;" +
-      "width:100vw!important;height:100vh!important;max-width:none!important;" +
-      "max-height:none!important;min-width:0!important;min-height:0!important;" +
-      "margin:0!important;padding:0!important;border:none!important;" +
-      "object-fit:contain!important;object-position:center center!important;" +
-      "transform:none!important;zoom:1!important;background:#000!important;" +
-      "z-index:2147483647!important;}" +
-      "video::-webkit-media-controls{display:none!important}" +
-      ".vjs-control-bar,.vjs-big-play-button,.vjs-loading-spinner{" +
-      "display:none!important;}" +
-      "header,.top-header,.m-topheader," +
-      "[class*='top-header'],[class*='header-v2'],[class*='site-header']," +
-      "[class*='footer'],[class*='download'],[class*='recommend']," +
-      "[class*='sidebar'],[class*='side-bar']{" +
-      "visibility:hidden!important;pointer-events:none!important;}" +
-      siteCss();
+    style.textContent = siteCss();
     (doc.head || doc.documentElement).appendChild(style);
   }
 
-  // 收集主文档和同源 iframe 文档，兼容播放器放在内嵌框架里的站点。
   function sameOriginDocs() {
     var docs = [document];
     try {
@@ -147,94 +94,164 @@
     return docs;
   }
 
-  function visibleArea(el) {
-    if (!el) return 0;
-    var w = el.clientWidth || 0;
-    var h = el.clientHeight || 0;
-    return w * h;
-  }
-
-  function videoEl() {
+  function largestVideo() {
     var docs = sameOriginDocs();
     var best = null;
+    var bestScore = -1;
     var first = null;
-    var area = 0;
     for (var d = 0; d < docs.length; d++) {
       var list = docs[d].querySelectorAll("video");
       for (var i = 0; i < list.length; i++) {
-        if (!first) first = list[i];
-        var a = visibleArea(list[i]);
-        if (a > area) {
-          area = a;
-          best = list[i];
+        var v = list[i];
+        if (!first) first = v;
+        var w = v.clientWidth || v.videoWidth || 0;
+        var h = v.clientHeight || v.videoHeight || 0;
+        var score = w * h;
+        if (!v.paused) score += 1000000;
+        if (v.readyState >= 2) score += 500000;
+        if (v.videoWidth > 0 && v.videoHeight > 0) score += 200000;
+        if (score > bestScore) {
+          bestScore = score;
+          best = v;
         }
       }
     }
     return best || first;
   }
 
-  function neutralize(el) {
-    if (!el || el === el.ownerDocument.documentElement) return;
-    var s = el.style;
-    s.setProperty("transform", "none", "important");
-    s.setProperty("-webkit-transform", "none", "important");
-    s.setProperty("filter", "none", "important");
-    s.setProperty("-webkit-filter", "none", "important");
-    s.setProperty("perspective", "none", "important");
-    s.setProperty("contain", "none", "important");
-    s.setProperty("content-visibility", "visible", "important");
-    s.setProperty("overflow", "visible", "important");
-    s.setProperty("clip", "auto", "important");
-    s.setProperty("clip-path", "none", "important");
-    s.setProperty("backdrop-filter", "none", "important");
-    s.setProperty("-webkit-backdrop-filter", "none", "important");
-    s.setProperty("will-change", "auto", "important");
-    s.setProperty("mix-blend-mode", "normal", "important");
-    s.setProperty("isolation", "auto", "important");
-    s.setProperty("opacity", "1", "important");
-    s.setProperty("visibility", "visible", "important");
-    if (getComputedStyle(el).position === "static") {
-      s.setProperty("position", "relative", "important");
+  function siteBox() {
+    var selectors = [];
+    if (isMgtvHost()) {
+      selectors = [
+        ".live-channel .content .player-container .player",
+        ".player-container .player",
+        ".mgtv-live-player"
+      ];
+    } else if (isNmtvHost()) {
+      selectors = [".live-tv .video-player", ".video-player", ".live-tv"];
+    } else if (isNgczHost()) {
+      selectors = ["#playercontainer", ".videoDiv"];
+    } else {
+      selectors = [
+        ".video-player", ".player", ".video-area", ".live-player",
+        ".mg-player", ".videoDiv", "#playercontainer", ".video-inner"
+      ];
     }
-    s.setProperty("z-index", "2147483645", "important");
+    for (var i = 0; i < selectors.length; i++) {
+      var el = document.querySelector(selectors[i]);
+      if (el) return el;
+    }
+    return null;
   }
 
-  function neutralizeAncestors(v) {
-    var body = (v.ownerDocument || document).body;
-    var node = v ? v.parentElement : null;
-    var guard = 0;
-    while (node && node !== body && guard++ < 40) {
-      neutralize(node);
-      node = node.parentElement;
+  function viewport() {
+    var v = window.visualViewport;
+    if (v && v.width > 0 && v.height > 0) {
+      return { x: v.offsetLeft || 0, y: v.offsetTop || 0, w: v.width, h: v.height };
     }
+    return { x: 0, y: 0, w: window.innerWidth || 0, h: window.innerHeight || 0 };
   }
 
-  // 隐藏视频祖先链之外的所有页面节点，保留频道 DOM 的布局和可点击性。
-  function hidePageChrome(v) {
-    var body = (v.ownerDocument || document).body;
-    var node = v;
-    var guard = 0;
-    while (node && node !== body && node.parentElement && guard++ < 40) {
-      var parent = node.parentElement;
-      var kids = parent.children;
+  function containerFor(v) {
+    if (!v) return null;
+    var s = viewport();
+    var n = v.parentElement;
+    for (var i = 0; n && i < 8 && n !== document.body && n !== document.documentElement; i++) {
+      var w = n.clientWidth || 0;
+      var h = n.clientHeight || 0;
+      if (w >= s.w * 0.5 && h >= s.h * 0.4) return n;
+      n = n.parentElement;
+    }
+    return v;
+  }
+
+  function playerBox() {
+    var box = siteBox();
+    if (box) return box;
+    var v = largestVideo();
+    return v ? containerFor(v) : null;
+  }
+
+  function videoEl() {
+    var box = siteBox();
+    if (box) {
+      var v = box.querySelector("video");
+      if (v) return v;
+    }
+    return largestVideo();
+  }
+
+  // 隐藏播放器盒子之外的所有内容，保证只剩视频。
+  function hideSiblings(el) {
+    var n = el;
+    while (n && n !== document.body && n !== document.documentElement) {
+      var p = n.parentElement;
+      if (!p) break;
+      var kids = p.children;
       for (var i = 0; i < kids.length; i++) {
-        var k = kids[i];
-        if (k === node || k.contains(v)) continue;
-        var tag = k.tagName;
-        if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "META") {
-          continue;
-        }
-        try {
-          k.style.setProperty("visibility", "hidden", "important");
-          k.style.setProperty("pointer-events", "none", "important");
-        } catch (e) {}
+        var c = kids[i];
+        if (c === n) continue;
+        var tag = c.tagName;
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "META") continue;
+        c.style.setProperty("display", "none", "important");
+        c.style.setProperty("visibility", "hidden", "important");
       }
-      node = parent;
+      n = p;
     }
   }
 
-  function fitVideo(v) {
-    if (!v) return;
+  // 解除祖先对 fixed 定位的限制（transform/filter/contain 等）。
+  function unclip(el) {
+    var n = el;
+    while (n && n !== document.documentElement) {
+      if (n.getAttribute && n.getAttribute(BOX_ATTR)) {
+        n = n.parentElement;
+        continue;
+      }
+      if (n.style) {
+        n.style.setProperty("overflow", "visible", "important");
+        n.style.setProperty("transform", "none", "important");
+        n.style.setProperty("filter", "none", "important");
+        n.style.setProperty("backdrop-filter", "none", "important");
+        n.style.setProperty("perspective", "none", "important");
+        n.style.setProperty("contain", "none", "important");
+        n.style.setProperty("will-change", "auto", "important");
+        n.style.setProperty("clip-path", "none", "important");
+        n.style.setProperty("zoom", "1", "important");
+      }
+      n = n.parentElement;
+    }
+  }
+
+  function pinBox(el, s) {
+    if (!el || !el.style || s.w < 8 || s.h < 8) return;
+    var key = s.x + "," + s.y + "," + s.w + "," + s.h;
+    if (el.getAttribute(BOX_ATTR) === key && (el.offsetWidth || 0) >= s.w - 8) return;
+    el.setAttribute(BOX_ATTR, key);
+    el.style.cssText =
+      "display:block!important;position:fixed!important;" +
+      "left:" + s.x + "px!important;top:" + s.y + "px!important;" +
+      "width:" + s.w + "px!important;height:" + s.h + "px!important;" +
+      "max-width:none!important;max-height:none!important;min-width:0!important;min-height:0!important;" +
+      "margin:0!important;padding:0!important;border:none!important;" +
+      "z-index:9998!important;background:#000!important;overflow:hidden!important;" +
+      "transform:none!important;zoom:1!important";
+  }
+
+  function fillInner(el) {
+    if (!el || !el.style || el.getAttribute(BOX_ATTR)) return;
+    el.style.cssText =
+      "display:block!important;position:absolute!important;" +
+      "left:0!important;top:0!important;right:0!important;bottom:0!important;" +
+      "width:100%!important;height:100%!important;" +
+      "max-width:none!important;max-height:none!important;min-width:0!important;min-height:0!important;" +
+      "margin:0!important;padding:0!important;border:none!important;" +
+      "background:transparent!important;overflow:hidden!important;" +
+      "transform:none!important;zoom:1!important";
+  }
+
+  function fillVideo(v) {
+    if (!v || !v.style) return;
     try {
       v.removeAttribute("width");
       v.removeAttribute("height");
@@ -242,22 +259,44 @@
       v.setAttribute("playsinline", "");
       v.setAttribute("webkit-playsinline", "true");
     } catch (e) {}
-    neutralizeAncestors(v);
-    v.style.setProperty("object-fit", fitMode || "contain", "important");
-    v.style.setProperty("position", "fixed", "important");
-    v.style.setProperty("left", "0", "important");
-    v.style.setProperty("top", "0", "important");
-    v.style.setProperty("width", "100vw", "important");
-    v.style.setProperty("height", "100vh", "important");
-    v.style.setProperty("max-width", "none", "important");
-    v.style.setProperty("max-height", "none", "important");
-    v.style.setProperty("min-width", "0", "important");
-    v.style.setProperty("min-height", "0", "important");
-    v.style.setProperty("transform", "none", "important");
-    v.style.setProperty("visibility", "visible", "important");
-    v.style.setProperty("z-index", "2147483647", "important");
-    v.style.setProperty("background", "#000", "important");
-    hidePageChrome(v);
+    v.style.cssText =
+      "display:block!important;position:absolute!important;" +
+      "left:0!important;top:0!important;right:0!important;bottom:0!important;" +
+      "width:100%!important;height:100%!important;" +
+      "max-width:100%!important;max-height:100%!important;min-width:0!important;min-height:0!important;" +
+      "margin:0!important;padding:0!important;border:none!important;" +
+      "object-fit:" + (fitMode || "contain") + "!important;object-position:center center!important;" +
+      "transform:none!important;zoom:1!important;background:#000!important";
+  }
+
+  function fillChain(box, v) {
+    var node = v ? v.parentElement : null;
+    var guard = 0;
+    while (node && node !== box && guard++ < 12) {
+      fillInner(node);
+      node = node.parentElement;
+    }
+  }
+
+  function flattenPlayer(box) {
+    var nodes = box.querySelectorAll(
+      ".client-only,.mgtv-live-player,.live-player-inner,.video-inner," +
+      "#playercontainer,.cyberplayer,.video-con,.player-inner"
+    );
+    for (var i = 0; i < nodes.length; i++) fillInner(nodes[i]);
+  }
+
+  function hideSiteChrome(box) {
+    var nodes = box.querySelectorAll(
+      ".poster,.poster-con,.poster-con-cover,.playBtn,.play-btn," +
+      ".loading,.loading-main,.pic-loading,.player-mask,.player-layer," +
+      ".vjs-poster,.vjs-loading-spinner"
+    );
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (!el || el.tagName === "VIDEO" || el.querySelector("video")) continue;
+      el.style.setProperty("display", "none", "important");
+    }
   }
 
   function applyPlayback(v) {
@@ -272,9 +311,26 @@
     for (var i = 0; i < docs.length; i++) {
       try { cssOnce(docs[i]); } catch (e) {}
     }
+    var s = viewport();
+    if (s.w < 8 || s.h < 8) return false;
+
     var v = videoEl();
     if (!v) return false;
-    fitVideo(v);
+
+    var box = playerBox();
+    if (box && box !== v) {
+      hideSiblings(box);
+      unclip(box);
+      pinBox(box, s);
+      flattenPlayer(box);
+      hideSiteChrome(box);
+      unclip(v);
+      fillChain(box, v);
+      fillVideo(v);
+    } else {
+      pinBox(v, s);
+      fillVideo(v);
+    }
     applyPlayback(v);
     return true;
   }
@@ -322,7 +378,6 @@
     }
   }
 
-  // 站点频道项选择器：这些元素的文本就是频道名。
   function siteChannelNodes() {
     if (isNmtvHost()) {
       return document.querySelectorAll(
@@ -330,7 +385,7 @@
       );
     }
     if (isNgczHost()) {
-      return document.querySelectorAll("#channelList > li, #channelList > li .channel_name");
+      return document.querySelectorAll("#channelList > li");
     }
     if (isMgtvHost()) {
       return document.querySelectorAll("a.channel");
@@ -342,7 +397,6 @@
     var target = normalize(name);
     if (!target) return false;
 
-    // 1. 站点已知结构，优先精确匹配。
     var nodes = siteChannelNodes();
     if (nodes) {
       for (var i = 0; i < nodes.length; i++) {
@@ -350,13 +404,10 @@
         var label = node.querySelector ? node.querySelector(".name,.channel_name") : null;
         var text = normalize(label ? label.textContent : node.textContent);
         if (text !== target) continue;
-        if (node.tagName === "A") return fireClick(node);
-        // li / div / span：直接点它，事件会冒泡到 Vue/jQuery 监听。
         if (fireClick(node)) return true;
       }
     }
 
-    // 2. 通用兜底：在频道类容器里按文本精确匹配。
     var selectors = [
       "[class*='channel'] li",
       "[class*='channel'] a",
@@ -376,7 +427,6 @@
         var el = list[j];
         if (insidePlayer(el)) continue;
         var raw = normalize(el.textContent);
-        // 只接受和频道名长度接近的节点，避免点到整个大容器。
         if (raw !== target || raw.length > target.length + 6) continue;
         best = el;
         break;
@@ -404,7 +454,7 @@
       var v = videoEl();
       if (v) {
         layout();
-        if (v.readyState >= 2) {
+        if (v.readyState >= 2 && v.videoWidth > 0) {
           clearInterval(readyTimer);
           readyTimer = 0;
           window.__bbSwitchAt = 0;
@@ -421,7 +471,6 @@
 
   window.__tvboxBoot = function (seq, name) {
     window.__bbSeq = seq;
-    try { cssOnce(); } catch (e) {}
     try { layout(); } catch (e) {}
     try { waitReady(seq); } catch (e) {}
     if (!window.__bbLayoutTimer) {
@@ -430,7 +479,6 @@
       }, 1000);
     }
     if (name) {
-      // 频道列表通常是异步渲染的，最多重试 12 秒。
       var tries = 0;
       var clickTimer = setInterval(function () {
         var ok = false;
@@ -480,6 +528,8 @@
   window.__tvboxSetScale = function (mode) {
     fitMode = mode === "cover" ? "cover" : mode === "fill" ? "fill" : "contain";
     window.__bbFit = fitMode;
+    var v = videoEl();
+    if (v) fillVideo(v);
     layout();
   };
 
@@ -491,6 +541,10 @@
   };
 
   window.__tvboxRelayout = function () {
+    var el = playerBox();
+    if (el) el.removeAttribute(BOX_ATTR);
+    var v = videoEl();
+    if (v) v.removeAttribute(BOX_ATTR);
     layout();
   };
 
