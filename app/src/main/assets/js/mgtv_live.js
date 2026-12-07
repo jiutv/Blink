@@ -68,10 +68,12 @@
   function videoEl() {
     var docs = sameOriginDocs();
     var best = null;
+    var first = null;
     var area = 0;
     for (var d = 0; d < docs.length; d++) {
       var list = docs[d].querySelectorAll("video");
       for (var i = 0; i < list.length; i++) {
+        if (!first) first = list[i];
         var a = visibleArea(list[i]);
         if (a > area) {
           area = a;
@@ -79,7 +81,7 @@
         }
       }
     }
-    return best;
+    return best || first;
   }
 
   function neutralize(el) {
