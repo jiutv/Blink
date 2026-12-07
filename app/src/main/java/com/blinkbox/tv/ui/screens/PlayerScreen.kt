@@ -163,6 +163,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.text.Cue
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -263,7 +264,7 @@ fun PlayerScreen(
     preferredEpisodeName: String? = null,
     /** 当前影片的历史记录，用于竖屏“继续观看”和剧集进度线。 */
     resumeEntry: HistoryEntry? = null,
-    playerKernel: String = "EXO_FFMPEG",
+    playerKernel: String = "EXO_AUTO",
     /** 播放页主题：AUTO / LIGHT / DARK（来自全局设置） */
     themeMode: String = "LIGHT",
     /** 配置根级的弹幕地址模板，JAR 未返回 danmaku 时使用 */
@@ -314,8 +315,8 @@ fun PlayerScreen(
     // 由「自动换线」触发的 index 变化：需要保留已试线路与进度
     var lineSwitchInProgress by remember { mutableStateOf(false) }
     var lineSwitchPosition by remember { mutableStateOf<Long?>(null) }
-    // 解码失败时只自动降级一次，避免在软/硬解之间来回重建播放器
-    var decodeFallbackTried by remember(item.siteKey, item.id) { mutableStateOf(false) }
+    /** 本次播放已经自动尝试过的解码方式，避免硬解/软解之间来回死循环。 */
+    val decodeAttempts = remember(item.siteKey, item.id) { mutableSetOf<String>() }
     // 最终错误层允许用户关闭，避免每次失败都被弹窗挡住
     var dismissedPageError by remember(pageError) { mutableStateOf(false) }
     var dismissedEmptySource by remember(detail?.item?.siteKey, detail?.item?.id, episodes.size) {
@@ -485,30 +486,32 @@ fun PlayerScreen(
     }
 
     val player = remember(decoderPref) {
-        // 根据用户选择的内核配置渲染策略
-        // EXO_DEFAULT：硬解优先，失败自动软解兜底（大多数设备推荐）
-        // EXO_HARDWARE：纯硬解，省电，但部分文件硬解解不出会黑屏（需切软解）
-        // EXO_SOFTWARE：纯软解，兼容最广，但耗电高、发热大
-        // EXO_FFMPEG：硬解优先 + ffmpeg 扩展兜底（格式覆盖最全，AVBox 同款）
-        // MEDIA_PLAYER：映射到 EXO_DEFAULT（Media3 已封装 MediaPlayer，无法单独切换）
+        // 解码策略：
+        // EXO_AUTO：自动，硬解优先，解码失败自动切软解（默认，AVBox 同款）
+        // EXO_FFMPEG：硬解优先 + MediaCodec 软解 + Jellyfin ffmpeg 扩展三重兜底
+        // EXO_DEFAULT：硬解优先 + MediaCodec 软解兜底
+        // EXO_HARDWARE：纯硬解，不做任何回退
+        // EXO_SOFTWARE：真正优先 Android 软件解码器（c2.android.* / OMX.google.*），失败再由 ffmpeg 兜底
+        // MEDIA_PLAYER：映射到 EXO_DEFAULT
         val factory = DefaultRenderersFactory(context).apply {
             when (decoderPref) {
                 "EXO_HARDWARE" -> {
-                    // 纯硬解：禁 decoder fallback，禁扩展渲染器
+                    setMediaCodecSelector(MediaCodecSelector.DEFAULT)
                     setEnableDecoderFallback(false)
                 }
                 "EXO_SOFTWARE" -> {
-                    // 纯软解：先 fallback（硬解失败自动软解），配合 ffmpeg 扩展最大兼容
+                    // 之前这里只开了 fallback，实际仍然硬解优先，导致“切软解”无效
+                    setMediaCodecSelector(MediaCodecSelector.PREFER_SOFTWARE)
                     setEnableDecoderFallback(true)
                     setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 }
-                "EXO_FFMPEG" -> {
-                    // 硬解优先 + 内置软解 + Jellyfin ffmpeg 扩展三重兜底
+                "EXO_FFMPEG", "EXO_AUTO" -> {
+                    setMediaCodecSelector(MediaCodecSelector.DEFAULT)
                     setEnableDecoderFallback(true)
                     setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 }
                 else -> {
-                    // EXO_DEFAULT + MEDIA_PLAYER 兜底：硬解优先 + 软解兜底
+                    setMediaCodecSelector(MediaCodecSelector.DEFAULT)
                     setEnableDecoderFallback(true)
                 }
             }
@@ -963,7 +966,7 @@ fun PlayerScreen(
         lineSwitchPosition = null
         playbackStarted = true
         retryCount = 0
-        decodeFallbackTried = false
+        decodeAttempts.clear()
         errorReported = false
         // 点开就记历史：进度沿用该集已保存的值，不必等看满 30 秒
         onProgress(episode, restoredPosition, 0L)
@@ -1044,13 +1047,26 @@ fun PlayerScreen(
                     code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
                     code == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED
 
-                // 第一层：解码失败先降到软解续播，不急着换线
-                if (episode != null && decodeError && !decodeFallbackTried && decoderPref != "EXO_SOFTWARE") {
-                    decodeFallbackTried = true
-                    failoverHint = "解码失败，已切换软解并继续播放"
-                    pendingDecoderResumeMs = position
-                    decoderPref = "EXO_SOFTWARE"
-                    return
+                // 第一层：解码失败先切软解；软解仍失败再切硬解试一次，之后才换线
+                if (episode != null && decodeError) {
+                    val next = when {
+                        decoderPref != "EXO_SOFTWARE" && "EXO_SOFTWARE" !in decodeAttempts ->
+                            "EXO_SOFTWARE"
+                        decoderPref != "EXO_HARDWARE" && "EXO_HARDWARE" !in decodeAttempts ->
+                            "EXO_HARDWARE"
+                        else -> null
+                    }
+                    if (next != null) {
+                        decodeAttempts += decoderPref
+                        failoverHint = if (next == "EXO_SOFTWARE") {
+                            "解码失败，已切换软解并继续播放"
+                        } else {
+                            "解码失败，已切换硬解并继续播放"
+                        }
+                        pendingDecoderResumeMs = position
+                        decoderPref = next
+                        return
+                    }
                 }
 
                 // 第二层：解析/鉴权错误重新解析一次，比同 URL 重试更有意义
@@ -1126,8 +1142,10 @@ fun PlayerScreen(
     LaunchedEffect(decoderPref) {
         if (decoderPref == decoderApplied) return@LaunchedEffect
         decoderApplied = decoderPref
+        val resume = pendingDecoderResumeMs
+        pendingDecoderResumeMs = 0L
         val episode = episodes.getOrNull(index) ?: return@LaunchedEffect
-        playEpisode(episode, pendingDecoderResumeMs)
+        playEpisode(episode, resume)
     }
 
     // ── 播放器状态（自定义控制栏用） ─────────────────────
@@ -2058,7 +2076,7 @@ fun PlayerScreen(
                     error = null
                     errorReported = false
                     retryCount = 0
-                    decodeFallbackTried = false
+                    decodeAttempts.clear()
                     currentEpisode?.let { playEpisode(it, 0L) }
                 },
                 onSwitchSource = if (!isLive) {
@@ -3586,7 +3604,13 @@ private fun PlaybackSettingsSheet(
     val speedSelected = speedOptions.indexOfFirst { kotlin.math.abs(it - speed) < 0.01f }.coerceAtLeast(2)
 
     // 解码方式
-    val decoderOptions = listOf("EXO_FFMPEG" to "FFmpeg", "EXO_DEFAULT" to "默认", "EXO_HARDWARE" to "硬解", "EXO_SOFTWARE" to "软解")
+    val decoderOptions = listOf(
+        "EXO_AUTO" to "自动",
+        "EXO_FFMPEG" to "FFmpeg",
+        "EXO_HARDWARE" to "硬解",
+        "EXO_SOFTWARE" to "软解",
+        "EXO_DEFAULT" to "默认",
+    )
     val decoderLabels = decoderOptions.map { it.second }
     val decoderSelected = decoderOptions.indexOfFirst { it.first == decoderPref }.coerceAtLeast(0)
 
@@ -3947,6 +3971,7 @@ private fun OsdLine(label: String, value: String) {
 }
 
 private fun decoderLabel(pref: String): String = when (pref) {
+    "EXO_AUTO" -> "自动"
     "EXO_FFMPEG" -> "FFmpeg"
     "EXO_HARDWARE" -> "硬解"
     "EXO_SOFTWARE" -> "软解"

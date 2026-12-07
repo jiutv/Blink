@@ -85,7 +85,7 @@ class AppRepository(context: Context) {
             ambientMotion = (prefs[Keys.ambientMotion] ?: 1) == 1,
             dohEnabled = (prefs[Keys.dohEnabled] ?: 0) == 1,
             filterAds = prefs[Keys.filterAds] ?: true,
-            playerKernel = prefs[Keys.playerKernel] ?: "EXO_FFMPEG",
+            playerKernel = prefs[Keys.playerKernel] ?: "EXO_AUTO",
             playerTheme = prefs[Keys.playerTheme] ?: "LIGHT",
         )
     }

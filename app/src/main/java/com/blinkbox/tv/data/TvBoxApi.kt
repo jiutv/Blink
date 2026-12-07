@@ -295,18 +295,22 @@ class TvBoxApi(
             val groups = mutableListOf<String>()
             val episodes = mutableListOf<Episode>()
             playUrl.forEachIndexed { index, block ->
-                val group = playFrom.getOrNull(index)?.takeIf { it.isNotBlank() }
+                val group = playFrom.getOrNull(index)?.trim()?.takeIf { it.isNotBlank() }
                     ?: "线路${index + 1}"
                 groups += group
                 block.split("#").forEach { entry ->
-                    val parts = entry.split("$")
-                    if (parts.size >= 2 && parts[1].isNotBlank()) {
-                        episodes += Episode(
-                            parts[0].ifBlank { "第${episodes.size + 1}集" },
-                            parts[1],
-                            group,
-                        )
-                    }
+                    val text = entry.trim()
+                    if (text.isBlank()) return@forEach
+                    // `名称$地址`；没有 $ 时整条就是地址（FongMi Flag.setEpisodes）
+                    val parts = text.split("$", limit = 2)
+                    val url = if (parts.size > 1) parts[1].trim() else text
+                    if (url.isBlank()) return@forEach
+                    val name = if (parts.size > 1) parts[0].trim() else ""
+                    episodes += Episode(
+                        name.ifBlank { "第${episodes.size + 1}集" },
+                        url,
+                        group,
+                    )
                 }
             }
             if (episodes.isEmpty()) error("该内容没有可播放线路")
@@ -336,19 +340,17 @@ class TvBoxApi(
                 ?: "线路${index + 1}"
             groups += group
             dd.text().split("#").forEach { entry ->
-                val parts = entry.split("$")
-                when {
-                    parts.size >= 2 && parts[1].isNotBlank() -> episodes += Episode(
-                        parts[0].ifBlank { "第${episodes.size + 1}集" },
-                        parts[1].trim(),
-                        group,
-                    )
-                    entry.trim().startsWith("http") -> episodes += Episode(
-                        "第${episodes.size + 1}集",
-                        entry.trim(),
-                        group,
-                    )
-                }
+                val text = entry.trim()
+                if (text.isBlank()) return@forEach
+                val parts = text.split("$", limit = 2)
+                val url = if (parts.size > 1) parts[1].trim() else text
+                if (url.isBlank()) return@forEach
+                val name = if (parts.size > 1) parts[0].trim() else ""
+                episodes += Episode(
+                    name.ifBlank { "第${episodes.size + 1}集" },
+                    url,
+                    group,
+                )
             }
         }
         if (episodes.isEmpty()) error("该内容没有可播放线路")
@@ -417,35 +419,65 @@ class TvBoxApi(
     suspend fun resolveParse(parse: ParseConfig, videoUrl: String): Result<PlaybackSource> = runResult {
         require(parse.url.isNotBlank()) { "解析接口为空" }
         val encoded = URLEncoder.encode(videoUrl, "UTF-8")
+        // 与 FongMi / AVBox 一致：解析接口地址与视频地址直接拼接，
+        // 只有显式写了 {url} 占位符时才替换。
         val endpoint = if (parse.url.contains("{url}")) {
             parse.url.replace("{url}", encoded)
         } else {
-            val joiner = if (parse.url.contains("?")) "&" else "?"
-            "${parse.url}${joiner}url=$encoded"
+            parse.url + encoded
         }
         val body = get(endpoint, parse.headers).trim()
         if (body.isBlank()) error("解析接口返回为空")
         if (body.startsWith("<")) error("解析接口返回网页，需要 WebView 解析")
         if (body.startsWith("http://", true) || body.startsWith("https://", true) || body.startsWith("//")) {
-            return@runResult PlaybackSource(normalizeUrl(body), parse.headers, PlaybackKind.Parsed)
+            return@runResult PlaybackSource(
+                normalizePlayUrl(body),
+                parse.headers,
+                PlaybackKind.Parsed,
+            )
         }
         val root = json.parseToJsonElement(body).jsonObject
-        val needsWeb = (root["parse"] as? JsonPrimitive)?.let { it.intOrNull ?: it.content.toIntOrNull() } == 1
+        val data = root["data"] as? JsonObject
+        val needsWeb = intOf(root["parse"]) == 1 || intOf(data?.get("parse")) == 1
+        val headers = root.headerMap() + parse.headers +
+            root.uaHeader() + root.refererHeader()
         if (needsWeb) {
-            val webUrl = root.str("url") ?: error("解析结果缺少网页地址")
+            val webUrl = root.str("url") ?: data?.str("url") ?: error("解析结果缺少网页地址")
             throw WebParseRequired(
-                url = normalizeUrl(webUrl),
-                headers = root.headerMap() + parse.headers,
+                url = normalizePlayUrl(webUrl),
+                headers = headers,
                 userAgent = root.str("ua"),
             )
         }
-        val url = root.playUrl() ?: error("解析结果缺少播放地址")
+        val url = root.playUrl() ?: data?.playUrl() ?: error("解析结果缺少播放地址")
         PlaybackSource(
-            url = normalizeUrl(url),
-            headers = root.headerMap() + parse.headers,
+            url = normalizePlayUrl(url),
+            headers = headers,
             kind = PlaybackKind.Parsed,
         )
     }
+
+    private fun intOf(element: JsonElement?): Int =
+        (element as? JsonPrimitive)?.content?.trim()?.toIntOrNull() ?: 0
+
+    private fun normalizePlayUrl(url: String): String {
+        var text = url.trim()
+        if (text.startsWith("video://", true)) text = text.substring(8)
+        if (text.startsWith("//")) text = "https:$text"
+        return com.github.catvod.Proxy.normalize(text)
+    }
+
+    private fun JsonObject.uaHeader(): Map<String, String> =
+        str("user-agent", "userAgent", "ua")
+            ?.takeIf { it.isNotBlank() }
+            ?.let { mapOf("User-Agent" to it) }
+            .orEmpty()
+
+    private fun JsonObject.refererHeader(): Map<String, String> =
+        str("referer", "referrer")
+            ?.takeIf { it.isNotBlank() }
+            ?.let { mapOf("Referer" to it) }
+            .orEmpty()
 
     private fun JsonObject.playUrl(): String? {
         val keys = listOf("url", "video", "src", "playUrl")
@@ -475,11 +507,6 @@ class TvBoxApi(
                 put(name, text)
             }
         }
-    }
-
-    private fun normalizeUrl(url: String): String = when {
-        url.startsWith("//") -> "https:$url"
-        else -> url
     }
 
     /** TVBox type 0 的 XML 接口。 */

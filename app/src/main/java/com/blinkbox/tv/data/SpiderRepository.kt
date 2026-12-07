@@ -119,39 +119,145 @@ class SpiderRepository(
             putString(SpiderProtocol.KEY_VIP_FLAGS, vip)
         }.getOrElse { return Result.failure(it) }
         return runCatching {
-            val obj = root(raw)
-            val headers = UserAgents.resolveHeaders(obj.obj("header")?.headers().orEmpty())
-            val rawUrl = obj.str("url", "playUrl", "vod_url")
-                ?: error("Spider 没有返回播放地址")
-            // JAR 的 webParse() 返回 proxy://go=SuperParse&...，交给主进程 WebView
-            parseSuperParse(rawUrl)?.let { (videoUrl, flag) ->
+            // 部分 JAR 的 playerContent 未实现时返回空串，按空对象处理
+            val root = root(raw.ifBlank { "{}" })
+            val data = root.obj("data")
+            val headerObj = root.obj("header") ?: root.obj("headers")
+                ?: data?.obj("header") ?: data?.obj("headers")
+            val jarHeaders = headerObj?.headers().orEmpty()
+            val urlElement = root["url"] ?: data?.get("url")
+            val rawUrl = when (urlElement) {
+                is JsonArray -> firstUrl(urlElement.toString())
+                is JsonObject -> urlElement.str("url", "v", "playUrl")
+                is JsonPrimitive -> urlElement.content.trim()
+                    .takeIf { it.isNotBlank() && !it.equals("null", true) }
+                else -> null
+            } ?: root.str("vod_url") ?: data?.str("vod_url") ?: ""
+            val parse = root.int("parse").takeIf { it != 0 } ?: data?.int("parse") ?: 0
+            val jx = root.int("jx").takeIf { it != 0 } ?: data?.int("jx") ?: 0
+            val playUrl = root.str("playUrl") ?: data?.str("playUrl") ?: ""
+            val userAgent = root.str("ua", "userAgent") ?: data?.str("ua", "userAgent")
+            val headers = UserAgents.resolveHeaders(jarHeaders).let { map ->
+                if (userAgent.isNullOrBlank() ||
+                    map.keys.any { it.equals("User-Agent", true) }
+                ) {
+                    map
+                } else {
+                    map + ("User-Agent" to userAgent)
+                }
+            }
+            val danmaku = root["danmaku"] ?: data?.get("danmaku")
+
+            // 多地址返回（`["url1","url2"]`）：先播第一条
+            var url = firstUrl(rawUrl)
+            // 老 JAR 用 proxy:// 返回本地代理地址，必须先转成 127.0.0.1:port
+            parseSuperParse(url)?.let { (videoUrl, flag) ->
                 throw SuperParseRequired(
                     videoUrl = videoUrl,
                     flag = flag,
                     headers = headers,
-                    userAgent = obj.str("ua", "userAgent"),
+                    userAgent = userAgent,
                 )
             }
-            val url = com.github.catvod.Proxy.normalize(rawUrl)
-            val parse = (obj["parse"] as? JsonPrimitive)?.content?.trim()?.toIntOrNull() ?: 0
-            if (parse == 1) {
-                // parse=1：地址是解析页，需要 WebView 嗅探真实播放地址
-                throw WebParseRequired(url, headers, obj.str("ua", "userAgent"))
+            // video:// 表示“地址还需要解析”，与 FongMi / AVBox 一致（等价 parse=1）
+            var forceParse = false
+            if (url.startsWith("video://", ignoreCase = true)) {
+                url = url.substring("video://".length)
+                forceParse = true
             }
+            // jx=1 / playUrl 指向解析器：必须交给配置里的 parses，不能直接 WebView 嗅探
+            val directive = url.startsWith("json:", true) || url.startsWith("parse:", true)
+            if (jx == 1) {
+                throw JarParseRequired(
+                    videoUrl = url.ifBlank { episode.url.trim() },
+                    flag = episode.group,
+                    useConfigParsers = true,
+                    playUrl = playUrl,
+                    headers = headers,
+                    userAgent = userAgent,
+                )
+            }
+            if (directive) {
+                throw JarParseRequired(
+                    // url 是解析入口而不是视频页，视频地址用剧集原始地址
+                    videoUrl = episode.url.trim(),
+                    flag = episode.group,
+                    useConfigParsers = false,
+                    playUrl = url,
+                    headers = headers,
+                    userAgent = userAgent,
+                )
+            }
+            if (parse == 1 || forceParse) {
+                val page = url.ifBlank { episode.url.trim() }
+                if (playUrl.isNotBlank()) {
+                    throw JarParseRequired(
+                        videoUrl = page,
+                        flag = episode.group,
+                        useConfigParsers = false,
+                        playUrl = playUrl,
+                        headers = headers,
+                        userAgent = userAgent,
+                    )
+                }
+                throw WebParseRequired(page, headers, userAgent)
+            }
+            if (url.isBlank()) url = playUrl
+            if (url.isBlank()) {
+                // JAR 对部分站点只返回空对象，剧集地址本身就是可播地址
+                val fallback = episode.url.trim()
+                if (fallback.startsWith("http://", true) || fallback.startsWith("https://", true)) {
+                    return@runCatching PlaybackSource(
+                        url = com.github.catvod.Proxy.normalize(fallback),
+                        headers = headers,
+                        kind = if (looksDirect(fallback)) PlaybackKind.Direct else PlaybackKind.Parsed,
+                        drm = root.toPlaybackDrm(),
+                        timeshift = root.toPlaybackTimeshift(),
+                        danmakuUrl = parseDanmakuUrl(danmaku),
+                    )
+                }
+                error("Spider 没有返回播放地址")
+            }
+            if (url.startsWith("//")) url = "https:$url"
+            val direct = com.github.catvod.Proxy.normalize(url)
             PlaybackSource(
-                url = url,
+                url = direct,
                 headers = headers,
-                kind = if (looksDirect(url) || spiderSaysVideo(site, url)) {
+                kind = if (looksDirect(direct) || spiderSaysVideo(site, direct)) {
                     PlaybackKind.Direct
                 } else {
                     PlaybackKind.Parsed
                 },
-                drm = obj.toPlaybackDrm(),
-                timeshift = obj.toPlaybackTimeshift(),
-                danmakuUrl = parseDanmakuUrl(obj["danmaku"]),
+                drm = root.toPlaybackDrm(),
+                timeshift = root.toPlaybackTimeshift(),
+                danmakuUrl = parseDanmakuUrl(danmaku),
             )
         }
     }
+
+    /**
+     * 播放地址可能是数组（`["a","b"]` 或 FongMi 的 `["高清","url1","超清","url2"]`），
+     * 取第一条真正的地址，兼容两种格式。
+     */
+    private fun firstUrl(raw: String): String {
+        val text = raw.trim()
+        if (!text.startsWith("[")) return text
+        return runCatching {
+            val items = (json.parseToJsonElement(text) as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.takeIf { text -> text.isNotBlank() } }
+                .orEmpty()
+            items.firstOrNull { item -> item.looksLikeUrl() }
+                ?: items.getOrNull(1)
+                ?: items.firstOrNull()
+                ?: ""
+        }.getOrDefault("")
+    }
+
+    private fun String.looksLikeUrl(): Boolean =
+        startsWith("http://", true) || startsWith("https://", true) ||
+            startsWith("//") || startsWith("proxy://", true) ||
+            startsWith("video://", true) || startsWith("json:", true) ||
+            startsWith("parse:", true)
 
     /** 对齐 AVBox：只有 JAR 声明 manualVideoCheck 时才调用 isVideoFormat 判定直链。 */
     private suspend fun spiderSaysVideo(site: SiteConfig, url: String): Boolean =
@@ -393,13 +499,22 @@ class SpiderRepository(
         val groups = mutableListOf<String>()
         val episodes = mutableListOf<Episode>()
         playUrl.forEachIndexed { index, block ->
-            val group = playFrom.getOrNull(index) ?: "线路${index + 1}"
+            val group = playFrom.getOrNull(index)?.trim()?.takeIf { it.isNotBlank() }
+                ?: "线路${index + 1}"
             groups += group
             block.split("#").forEach { entry ->
-                val parts = entry.split("$")
-                if (parts.size >= 2 && parts[1].isNotBlank()) {
-                    episodes += Episode(parts[0].ifBlank { "第${episodes.size + 1}集" }, parts[1], group)
-                }
+                val text = entry.trim()
+                if (text.isBlank()) return@forEach
+                // 与 FongMi 一致：`名称$地址`，没有 `$` 时整条就是地址；limit=2 避免地址里的 $ 被截断
+                val parts = text.split("$", limit = 2)
+                val url = if (parts.size > 1) parts[1].trim() else text
+                if (url.isBlank()) return@forEach
+                val name = if (parts.size > 1) parts[0].trim() else ""
+                episodes += Episode(
+                    name.ifBlank { "第${episodes.size + 1}集" },
+                    url,
+                    group,
+                )
             }
         }
         return MediaDetail(
@@ -487,6 +602,9 @@ class SpiderRepository(
         val value = this[key] as? JsonPrimitive ?: return@firstNotNullOfOrNull null
         value.content.takeIf { it.isNotBlank() && !it.equals("null", true) }
     }
+
+    private fun JsonObject.int(key: String): Int =
+        (this[key] as? JsonPrimitive)?.content?.trim()?.toIntOrNull() ?: 0
 
     private fun JsonObject.headers(): Map<String, String> = buildMap {
         forEach { (key, value) ->

@@ -326,8 +326,8 @@ data class AppSettings(
     val ambientMotion: Boolean = true,
     val dohEnabled: Boolean = false,
     val filterAds: Boolean = true,
-    /** 播放内核：EXO_FFMPEG / EXO_DEFAULT / EXO_HARDWARE / EXO_SOFTWARE */
-    val playerKernel: String = "EXO_FFMPEG",
+    /** 播放内核：EXO_AUTO / EXO_FFMPEG / EXO_DEFAULT / EXO_HARDWARE / EXO_SOFTWARE */
+    val playerKernel: String = "EXO_AUTO",
     /** 全局主题：AUTO / LIGHT / DARK */
     val playerTheme: String = "LIGHT",
     /** 播放失败时自动切换线路/片源 */
