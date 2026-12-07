@@ -15,29 +15,47 @@
     } catch (e) {}
   }
 
-  function cssOnce() {
-    if (document.getElementById(CSS_ID)) return;
-    var style = document.createElement("style");
+  function cssOnce(doc) {
+    doc = doc || document;
+    if (doc.getElementById(CSS_ID)) return;
+    var style = doc.createElement("style");
     style.id = CSS_ID;
     style.textContent =
-      "html,body{background:#000!important;overflow:hidden!important;}" +
+      "html,body{background:#000!important;overflow:hidden!important;" +
+      "transform:none!important;filter:none!important;perspective:none!important;" +
+      "contain:none!important;clip:auto!important;clip-path:none!important;}" +
       "video{position:fixed!important;left:0!important;top:0!important;" +
       "width:100vw!important;height:100vh!important;max-width:none!important;" +
       "max-height:none!important;min-width:0!important;min-height:0!important;" +
       "margin:0!important;padding:0!important;border:none!important;" +
       "object-fit:contain!important;object-position:center center!important;" +
       "transform:none!important;zoom:1!important;background:#000!important;" +
-      "z-index:2147483646!important;}" +
+      "z-index:2147483647!important;}" +
       "mango-centerstatelayer,mango-kernel-layer,mango-vip-layer," +
       "mango-centerStateLayer,mango-kerne-layer,mango-vip-layer," +
       ".mgtv-live-player .player-layer,.mgtv-live-player .player-mask," +
       ".mgtv-live-player .player-loading,[class*='video-ad'],[class*='ad-player']," +
       ".ad-container,.mgtv-ad{display:none!important;visibility:hidden!important;}" +
       "[class*='top-header'],[class*='header-v2'],[class*='footer']," +
-      "[class*='download'],[class*='recommend'],[class*='sidebar']" +
+      "[class*='download'],[class*='recommend']" +
       "{display:none!important;}" +
       "video::-webkit-media-controls{display:none!important}";
-    (document.head || document.documentElement).appendChild(style);
+    (doc.head || doc.documentElement).appendChild(style);
+  }
+
+  // 收集主文档和同源 iframe 文档，兼容播放器放在内嵌框架里的站点。
+  function sameOriginDocs() {
+    var docs = [document];
+    try {
+      var frames = document.querySelectorAll("iframe");
+      for (var i = 0; i < frames.length && docs.length < 6; i++) {
+        try {
+          var d = frames[i].contentDocument;
+          if (d && d.documentElement && docs.indexOf(d) < 0) docs.push(d);
+        } catch (e) {}
+      }
+    } catch (e) {}
+    return docs;
   }
 
   function visibleArea(el) {
@@ -48,17 +66,81 @@
   }
 
   function videoEl() {
-    var list = document.querySelectorAll("video");
+    var docs = sameOriginDocs();
     var best = null;
     var area = 0;
-    for (var i = 0; i < list.length; i++) {
-      var a = visibleArea(list[i]);
-      if (a > area) {
-        area = a;
-        best = list[i];
+    for (var d = 0; d < docs.length; d++) {
+      var list = docs[d].querySelectorAll("video");
+      for (var i = 0; i < list.length; i++) {
+        var a = visibleArea(list[i]);
+        if (a > area) {
+          area = a;
+          best = list[i];
+        }
       }
     }
-    return best || (list.length ? list[0] : null);
+    return best;
+  }
+
+  function neutralize(el) {
+    if (!el || el === document.documentElement) return;
+    var s = el.style;
+    s.setProperty("transform", "none", "important");
+    s.setProperty("-webkit-transform", "none", "important");
+    s.setProperty("filter", "none", "important");
+    s.setProperty("-webkit-filter", "none", "important");
+    s.setProperty("perspective", "none", "important");
+    s.setProperty("contain", "none", "important");
+    s.setProperty("content-visibility", "visible", "important");
+    s.setProperty("overflow", "visible", "important");
+    s.setProperty("clip", "auto", "important");
+    s.setProperty("clip-path", "none", "important");
+    s.setProperty("backdrop-filter", "none", "important");
+    s.setProperty("-webkit-backdrop-filter", "none", "important");
+    s.setProperty("will-change", "auto", "important");
+    s.setProperty("mix-blend-mode", "normal", "important");
+    s.setProperty("isolation", "auto", "important");
+    s.setProperty("opacity", "1", "important");
+    s.setProperty("visibility", "visible", "important");
+    if (getComputedStyle(el).position === "static") {
+      s.setProperty("position", "relative", "important");
+    }
+    s.setProperty("z-index", "2147483645", "important");
+  }
+
+  function neutralizeAncestors(v) {
+    var body = (v.ownerDocument || document).body;
+    var node = v ? v.parentElement : null;
+    var guard = 0;
+    while (node && node !== body && guard++ < 40) {
+      neutralize(node);
+      node = node.parentElement;
+    }
+  }
+
+  // 隐藏视频祖先链之外的所有页面节点（顶栏、侧边栏、推荐、广告等）。
+  // 用 visibility 而不是 display，保留 DOM 布局，频道项仍可被程序点击。
+  function hidePageChrome(v) {
+    var body = (v.ownerDocument || document).body;
+    var node = v;
+    var guard = 0;
+    while (node && node !== body && node.parentElement && guard++ < 40) {
+      var parent = node.parentElement;
+      var kids = parent.children;
+      for (var i = 0; i < kids.length; i++) {
+        var k = kids[i];
+        if (k === node || k.contains(v)) continue;
+        var tag = k.tagName;
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "LINK" || tag === "META") {
+          continue;
+        }
+        try {
+          k.style.setProperty("visibility", "hidden", "important");
+          k.style.setProperty("pointer-events", "none", "important");
+        } catch (e) {}
+      }
+      node = parent;
+    }
   }
 
   function fitVideo(v) {
@@ -70,14 +152,22 @@
       v.setAttribute("playsinline", "");
       v.setAttribute("webkit-playsinline", "true");
     } catch (e) {}
+    neutralizeAncestors(v);
     v.style.setProperty("object-fit", fitMode || "contain", "important");
     v.style.setProperty("position", "fixed", "important");
     v.style.setProperty("left", "0", "important");
     v.style.setProperty("top", "0", "important");
     v.style.setProperty("width", "100vw", "important");
     v.style.setProperty("height", "100vh", "important");
-    v.style.setProperty("z-index", "2147483646", "important");
+    v.style.setProperty("max-width", "none", "important");
+    v.style.setProperty("max-height", "none", "important");
+    v.style.setProperty("min-width", "0", "important");
+    v.style.setProperty("min-height", "0", "important");
+    v.style.setProperty("transform", "none", "important");
+    v.style.setProperty("visibility", "visible", "important");
+    v.style.setProperty("z-index", "2147483647", "important");
     v.style.setProperty("background", "#000", "important");
+    hidePageChrome(v);
   }
 
   function applyPlayback(v) {
@@ -88,7 +178,10 @@
   }
 
   function layout() {
-    cssOnce();
+    var docs = sameOriginDocs();
+    for (var i = 0; i < docs.length; i++) {
+      cssOnce(docs[i]);
+    }
     var v = videoEl();
     if (!v) return false;
     fitVideo(v);
@@ -236,11 +329,14 @@
 
   window.__tvboxPause = function () {
     window.__bbMediaPaused = 1;
-    var list = document.querySelectorAll("video");
-    for (var i = 0; i < list.length; i++) {
-      try {
-        list[i].pause();
-      } catch (e) {}
+    var docs = sameOriginDocs();
+    for (var d = 0; d < docs.length; d++) {
+      var list = docs[d].querySelectorAll("video");
+      for (var i = 0; i < list.length; i++) {
+        try {
+          list[i].pause();
+        } catch (e) {}
+      }
     }
   };
 
