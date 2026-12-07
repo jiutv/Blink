@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,7 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -521,16 +521,17 @@ private fun ResultsPanel(
     val accent = LocalAccent.current
     val selected = state.selectedSource
     val doneSources = state.sources.filter { it.phase == SourcePhase.Done && it.count > 0 }
-    val baseHits = if (selected == null) {
-        state.hits
-    } else {
-        state.hits.filter { hit -> hit.hits.any { it.siteKey == selected } }
-    }
-    val visibleHits = if (state.exactOnly) {
+    // 聚合模式不按站点过滤，也不展示站点信息，直接铺影片
+    val exactHits = if (state.exactOnly) {
         val target = normalizedTitle(state.keyword)
-        baseHits.filter { normalizedTitle(it.name) == target }
+        state.hits.filter { normalizedTitle(it.name) == target }
     } else {
-        baseHits
+        state.hits
+    }
+    val visibleHits = if (state.viewMode == SearchViewMode.BySource && selected != null) {
+        exactHits.filter { hit -> hit.hits.any { it.siteKey == selected } }
+    } else {
+        exactHits
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -574,33 +575,6 @@ private fun ResultsPanel(
             }
             Spacer(Modifier.width(6.dp))
             ViewModeToggle(selected = state.viewMode, onSelect = onViewMode)
-        }
-
-        if (doneSources.size > 1 || selected != null) {
-            Spacer(Modifier.height(10.dp))
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 2.dp),
-            ) {
-                item(key = "all") {
-                    SourceFilterChip(
-                        text = "全部",
-                        count = state.hits.size,
-                        selected = selected == null,
-                        onClick = { onSelectSource(null) },
-                    )
-                }
-                items(doneSources, key = { it.siteKey }) { source ->
-                    SourceFilterChip(
-                        text = source.siteName,
-                        count = source.count,
-                        selected = selected == source.siteKey,
-                        onClick = {
-                            onSelectSource(if (selected == source.siteKey) null else source.siteKey)
-                        },
-                    )
-                }
-            }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -651,26 +625,25 @@ private fun ResultsPanel(
                         state = state,
                         hits = visibleHits,
                         selectedSource = selected,
+                        onSelectSource = onSelectSource,
                         onOpenDetail = onOpenDetail,
                     )
                 }
 
                 else -> {
+                    // 聚合模式：不显示站点，直接三列竖排铺影片
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(150.dp),
+                        columns = GridCells.Fixed(3),
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 24.dp, top = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         gridItems(visibleHits, key = { it.key }) { hit ->
-                            val item = selected
-                                ?.let { key -> hit.hits.firstOrNull { it.siteKey == key }?.item }
-                                ?: hit.best
-                            AggregateCard(
-                                hit = hit,
-                                preferredSource = selected,
-                                onClick = { onOpenDetail(item) },
+                            MediaCard(
+                                item = hit.best,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { onOpenDetail(hit.best) },
                             )
                         }
                     }
@@ -680,91 +653,115 @@ private fun ResultsPanel(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SourceSections(
     state: SearchUiState,
     hits: List<AggregatedHit>,
     selectedSource: String?,
+    onSelectSource: (String?) -> Unit,
     onOpenDetail: (MediaItem) -> Unit,
 ) {
-    val groups = state.sources
-        .filter { it.phase == SourcePhase.Done && it.count > 0 }
-        .filter { selectedSource == null || it.siteKey == selectedSource }
-        .map { source ->
-            SourceGroup(
-                key = source.siteKey,
-                name = source.siteName,
-                items = hits.mapNotNull { hit ->
-                    hit.hits.firstOrNull { it.siteKey == source.siteKey }?.item
-                },
-            )
-        }
-        .filter { it.items.isNotEmpty() }
+    val accent = LocalAccent.current
+    val sources = state.sources.filter { it.phase == SourcePhase.Done && it.count > 0 }
+    val current = sources.firstOrNull { it.siteKey == selectedSource } ?: sources.firstOrNull()
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-        items(groups, key = { it.key }) { group ->
-            Column {
-                Row(
-                    modifier = Modifier
+    // 进入分源模式时默认选中第一个有结果的站点
+    LaunchedEffect(sources.map { it.siteKey }, selectedSource) {
+        if (sources.isNotEmpty() && sources.none { it.siteKey == selectedSource }) {
+            onSelectSource(sources.first().siteKey)
+        }
+    }
+
+    val items = remember(hits, current?.siteKey) {
+        current?.let { site ->
+            hits.mapNotNull { hit -> hit.hits.firstOrNull { it.siteKey == site.siteKey }?.item }
+        }.orEmpty()
+    }
+
+    Row(Modifier.fillMaxSize()) {
+        // 左侧站点列表
+        LazyColumn(
+            modifier = Modifier
+                .width(104.dp)
+                .fillMaxHeight(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(sources, key = { it.siteKey }) { source ->
+                val active = source.siteKey == current?.siteKey
+                Column(
+                    Modifier
                         .fillMaxWidth()
-                        .padding(start = 2.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (active) accent.primary.copy(alpha = 0.14f) else Color.Transparent,
+                        )
+                        .combinedClickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
+                            onClick = { onSelectSource(source.siteKey) },
+                        )
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
                 ) {
                     Text(
-                        text = group.name,
-                        color = BlinkTheme.colors.text,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
+                        text = source.siteName,
+                        color = if (active) accent.primary else BlinkTheme.colors.text,
+                        fontSize = 12.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text("${group.items.size} 部", color = BlinkTheme.colors.muted, fontSize = 11.sp)
+                    Text(
+                        text = "${source.count} 部",
+                        color = BlinkTheme.colors.muted,
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
                 }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(group.items, key = { it.siteKey + it.id }) { item ->
+            }
+        }
+
+        Spacer(Modifier.width(12.dp))
+
+        // 右侧当前站点的影片
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+        ) {
+            when {
+                current == null -> Text(
+                    text = "没有可用站点",
+                    color = BlinkTheme.colors.muted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+
+                items.isEmpty() -> Text(
+                    text = "「${current.siteName}」没有结果",
+                    color = BlinkTheme.colors.muted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+
+                else -> LazyVerticalGrid(
+                    columns = GridCells.Adaptive(96.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 24.dp, top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    gridItems(items, key = { it.siteKey + it.id }) { item ->
                         MediaCard(
                             item = item,
-                            modifier = Modifier.width(112.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             onClick = { onOpenDetail(item) },
                         )
                     }
                 }
             }
         }
-    }
-}
-
-private data class SourceGroup(
-    val key: String,
-    val name: String,
-    val items: List<MediaItem>,
-)
-
-@Composable
-private fun AggregateCard(
-    hit: AggregatedHit,
-    preferredSource: String?,
-    onClick: () -> Unit,
-) {
-    val item = preferredSource
-        ?.let { key -> hit.hits.firstOrNull { it.siteKey == key }?.item }
-        ?: hit.best
-    val label = preferredSource
-        ?.let { key -> hit.hits.firstOrNull { it.siteKey == key }?.siteName }
-        ?: "${hit.sourceCount} 个源 · ${hit.siteNames}"
-    Column(Modifier.width(140.dp)) {
-        MediaCard(item = item, onClick = onClick)
-        Text(
-            text = label,
-            color = BlinkTheme.colors.muted,
-            fontSize = 10.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-        )
     }
 }
 
@@ -811,22 +808,6 @@ private fun ToggleItem(text: String, selected: Boolean, onClick: () -> Unit) {
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
         )
     }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun SourceFilterChip(
-    text: String,
-    count: Int,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    BlinkChip(
-        text = text,
-        selected = selected,
-        onClick = onClick,
-        trailingText = count.toString(),
-    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
