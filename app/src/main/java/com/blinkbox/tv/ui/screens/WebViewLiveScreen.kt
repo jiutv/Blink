@@ -898,7 +898,6 @@ private class WebViewLiveController(
             isYangshipinHost(host) -> "js/ysp_live.js"
             isJstvHost(host) -> "js/jstv_live.js"
             isMgtvHost(host) -> "js/mgtv_live.js"
-            isHbtvHost(host) -> "js/hbtv_live.js"
             else -> "js/web_live.js"
         }
         return scripts.getOrPut(asset) {
@@ -947,7 +946,6 @@ private class WebViewLiveController(
         val current = webView?.url ?: return false
         val currentUri = runCatching { Uri.parse(current) }.getOrNull() ?: return false
         val targetUri = runCatching { Uri.parse(targetUrl) }.getOrNull() ?: return false
-        if (isHbtvHost(currentUri.host)) return false
         if (!isAllowedHost(currentUri.host) || !isAllowedHost(targetUri.host)) return false
         return sameSiteHost(currentUri.host) == sameSiteHost(targetUri.host) &&
             currentUri.path == targetUri.path
@@ -981,11 +979,6 @@ private class WebViewLiveController(
         val h = host?.lowercase() ?: return false
         return h == "mgtv.com" || h.endsWith(".mgtv.com") ||
             h == "hitv.com" || h.endsWith(".hitv.com")
-    }
-
-    private fun isHbtvHost(host: String?): Boolean {
-        val h = host?.lowercase() ?: return false
-        return h == "hebtv.com" || h.endsWith(".hebtv.com")
     }
 
     private fun isYangshipinHost(host: String?): Boolean {
