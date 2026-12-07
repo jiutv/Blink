@@ -144,3 +144,5 @@ jobs:
               --title "BlinkBox $TAG" \
               --notes "BlinkBox Android TV 自动构建 · 版本 $TAG (versionCode ${{ steps.version.outputs.code }}) · 提交 ${{ github.sha }} · 下载 APK 后侧载到 Android TV / 手机即可安装。"
           fi
+
+# 2026-12-08: 触发 GitHub 重新解析工作流（修复 startup_failure）
