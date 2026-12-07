@@ -415,6 +415,23 @@ fun PlayerScreen(
     }
     // 播放内核（local，和设置页 sync，播放面板里可切）
     var decoderPref by remember { mutableStateOf(playerKernel) }
+    // 解码失败后的临时自动降级；只对当前这一集有效，换集/换线/换片后恢复用户选择
+    var autoDecoder by remember(item.siteKey, item.id) { mutableStateOf<String?>(null) }
+    // 实际用于构建播放器的解码方式 = 用户选择 + 临时降级
+    val activeDecoder = autoDecoder ?: decoderPref
+    // 已应用到播放器的解码方式：用于区分“切解码”和“换集”，避免换集时重复起播
+    var decoderApplied by remember(item.siteKey, item.id) { mutableStateOf(activeDecoder) }
+
+    /** 切集/换线统一入口：换集后自动降级失效，回到用户选择的解码策略。 */
+    fun switchEpisodeIndex(newIndex: Int) {
+        if (newIndex == index) return
+        if (autoDecoder != null) {
+            autoDecoder = null
+            // 同步标记，避免解码 effect 把“换集”当成“切解码”再重播一次
+            decoderApplied = decoderPref
+        }
+        index = newIndex
+    }
     // 定时关闭：0=关，其他=分钟数
     var sleepTimerMin by remember { mutableIntStateOf(0) }
     // 快速连点剧集时，只让最后一次解析结果生效
@@ -485,7 +502,7 @@ fun PlayerScreen(
         DefaultBandwidthMeter.getSingletonInstance(context)
     }
 
-    val player = remember(decoderPref) {
+    val player = remember(activeDecoder) {
         // 解码策略：
         // EXO_AUTO：自动，硬解优先，解码失败自动切软解（默认，AVBox 同款）
         // EXO_FFMPEG：硬解优先 + MediaCodec 软解 + Jellyfin ffmpeg 扩展三重兜底
@@ -493,8 +510,9 @@ fun PlayerScreen(
         // EXO_HARDWARE：纯硬解，不做任何回退
         // EXO_SOFTWARE：真正优先 Android 软件解码器（c2.android.* / OMX.google.*），失败再由 ffmpeg 兜底
         // MEDIA_PLAYER：映射到 EXO_DEFAULT
+        // 注意：这里用的是 activeDecoder，自动降级只改当前播放器，不改用户设置
         val factory = DefaultRenderersFactory(context).apply {
-            when (decoderPref) {
+            when (activeDecoder) {
                 "EXO_HARDWARE" -> {
                     setMediaCodecSelector(MediaCodecSelector.DEFAULT)
                     setEnableDecoderFallback(false)
@@ -560,7 +578,7 @@ fun PlayerScreen(
         groupIndex = gIdx
         val targetGroup = groups.getOrNull(gIdx) ?: return
         val target = episodes.indexOfFirst { it.group == targetGroup }
-        if (target >= 0) index = target
+        if (target >= 0) switchEpisodeIndex(target)
     }
 
     fun cycleAudio() {
@@ -865,7 +883,7 @@ fun PlayerScreen(
         lineSwitchPosition = positionMs.coerceAtLeast(0L)
         lineSwitchInProgress = true
         failoverHint = "线路播放失败，已自动切换到「$targetGroup」"
-        index = targetIndex
+        switchEpisodeIndex(targetIndex)
         return true
     }
 
@@ -1049,22 +1067,24 @@ fun PlayerScreen(
 
                 // 第一层：解码失败先切软解；软解仍失败再切硬解试一次，之后才换线
                 if (episode != null && decodeError) {
+                    val current = autoDecoder ?: decoderPref
                     val next = when {
-                        decoderPref != "EXO_SOFTWARE" && "EXO_SOFTWARE" !in decodeAttempts ->
+                        current != "EXO_SOFTWARE" && "EXO_SOFTWARE" !in decodeAttempts ->
                             "EXO_SOFTWARE"
-                        decoderPref != "EXO_HARDWARE" && "EXO_HARDWARE" !in decodeAttempts ->
+                        current != "EXO_HARDWARE" && "EXO_HARDWARE" !in decodeAttempts ->
                             "EXO_HARDWARE"
                         else -> null
                     }
                     if (next != null) {
-                        decodeAttempts += decoderPref
+                        decodeAttempts += current
                         failoverHint = if (next == "EXO_SOFTWARE") {
                             "解码失败，已切换软解并继续播放"
                         } else {
                             "解码失败，已切换硬解并继续播放"
                         }
                         pendingDecoderResumeMs = position
-                        decoderPref = next
+                        // 只改本次播放的临时解码方式，不动用户设置
+                        autoDecoder = next
                         return
                     }
                 }
@@ -1117,7 +1137,7 @@ fun PlayerScreen(
                     }
                 }
                 if (playbackState == Player.STATE_ENDED && autoNext && !isLive && index < episodes.lastIndex) {
-                    index += 1
+                    switchEpisodeIndex(index + 1)
                 }
             }
 
@@ -1137,15 +1157,21 @@ fun PlayerScreen(
         }
     }
 
-    // 切换解码方式会重建播放器实例，这里按切换前的进度重新拉起当前集，避免停在黑屏
-    var decoderApplied by remember { mutableStateOf(decoderPref) }
-    LaunchedEffect(decoderPref) {
-        if (decoderPref == decoderApplied) return@LaunchedEffect
-        decoderApplied = decoderPref
+    // 切换解码方式会重建播放器实例，这里按切换前的进度重新拉起当前集，避免停在黑屏。
+    // 只切解码时复用已解析好的播放源：不重新请求 JAR/解析接口，也不会清掉时移状态。
+    LaunchedEffect(activeDecoder) {
+        if (activeDecoder == decoderApplied) return@LaunchedEffect
+        decoderApplied = activeDecoder
         val resume = pendingDecoderResumeMs
         pendingDecoderResumeMs = 0L
         val episode = episodes.getOrNull(index) ?: return@LaunchedEffect
-        playEpisode(episode, resume)
+        val reuse = activeSource?.takeIf { lastPlayedEpisode?.url == episode.url }
+        if (reuse != null) {
+            error = null
+            startSource(reuse, resume)
+        } else {
+            playEpisode(episode, resume)
+        }
     }
 
     // ── 播放器状态（自定义控制栏用） ─────────────────────
@@ -1552,8 +1578,8 @@ fun PlayerScreen(
                                 }.let { player.seekTo(it) }
                             }
                         },
-                        onPrev = { markInteractive(); if (index > 0) index -= 1 },
-                        onNext = { markInteractive(); if (index < episodes.lastIndex) index += 1 },
+                        onPrev = { markInteractive(); if (index > 0) switchEpisodeIndex(index - 1) },
+                        onNext = { markInteractive(); if (index < episodes.lastIndex) switchEpisodeIndex(index + 1) },
                         onToggleSubtitles = if (isLive) null else ({ markInteractive(); toggleSubtitles() }),
                         onOpenEpisodes = if (!isLive && episodes.isNotEmpty()) {
                             ({ markInteractive(); episodesOpen = true })
@@ -1769,8 +1795,8 @@ fun PlayerScreen(
                                     }.let { player.seekTo(it) }
                                 }
                             },
-                            onPrev = { if (index > 0) index -= 1 },
-                            onNext = { if (index < episodes.lastIndex) index += 1 },
+                            onPrev = { if (index > 0) switchEpisodeIndex(index - 1) },
+                            onNext = { if (index < episodes.lastIndex) switchEpisodeIndex(index + 1) },
                             onToggleSubtitles = if (isLive) null else ({ toggleSubtitles() }),
                             onOpenEpisodes = if (!isLive && episodes.isNotEmpty()) {
                                 ({ touchControls(); episodesOpen = true })
@@ -1822,7 +1848,7 @@ fun PlayerScreen(
                     playEpisode = { ep, pos -> playEpisode(ep, pos) },
                     onShowSynopsis = { showSynopsis = true },
                     onDismissResume = { resumeDismissed = true },
-                    onResumeEpisode = { i, ms -> pendingStartMs = ms; index = i },
+                    onResumeEpisode = { i, ms -> pendingStartMs = ms; switchEpisodeIndex(i) },
                     onToggleDanmaku = {
                         val turningOn = !danmakuEnabled
                         danmakuEnabled = turningOn
@@ -1839,7 +1865,7 @@ fun PlayerScreen(
                     onOpenCast = { castOpen = true },
                     onOpenSettings = { settingsOpen = true },
                     onToggleOrder = { episodesDescending = !episodesDescending },
-                    onSelectEpisode = { idx -> resumeDismissed = true; index = idx },
+                    onSelectEpisode = { idx -> resumeDismissed = true; switchEpisodeIndex(idx) },
                 )
 
                 if (castOpen) {
@@ -1944,10 +1970,19 @@ fun PlayerScreen(
                     },
                     onAudio = { cycleAudio() },
                     onResize = { resizeMode = it },
-                    onDecoder = {
-                        // 记住换解码前的进度，播放器重建后接着播
-                        pendingDecoderResumeMs = player.currentPosition.coerceAtLeast(0L)
-                        decoderPref = it
+                    onDecoder = { selected ->
+                        // 手动切换视为新的解码尝试，清掉之前的自动降级记录
+                        decodeAttempts.clear()
+                        // 有效解码器没变就不必重建播放器，也不留续播进度
+                        val currentlyActive = autoDecoder ?: decoderPref
+                        if (selected != currentlyActive) {
+                            pendingDecoderResumeMs = player.currentPosition.coerceAtLeast(0L)
+                        } else {
+                            pendingDecoderResumeMs = 0L
+                        }
+                        // 用户显式选择优先于自动降级
+                        autoDecoder = null
+                        decoderPref = selected
                     },
                     onSubtitleOffset = { subtitleOffsetMs = it },
                     onSubtitleSize = { subtitleSizeDp = it },
@@ -2012,7 +2047,7 @@ fun PlayerScreen(
                 currentIndex = index,
                 accent = accent.primary,
                 onSelect = {
-                    index = it
+                    switchEpisodeIndex(it)
                     episodesOpen = false
                 },
                 onDismiss = { episodesOpen = false },
@@ -2052,7 +2087,7 @@ fun PlayerScreen(
             if (outroSkipVisible && index < episodes.lastIndex) {
                 SkipChip("跳过片尾 · 下一集") {
                     markInteractive()
-                    index += 1
+                    switchEpisodeIndex(index + 1)
                 }
             }
             if (introSkipVisible) {
