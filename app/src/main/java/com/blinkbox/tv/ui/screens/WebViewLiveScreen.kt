@@ -889,17 +889,16 @@ private class WebViewLiveController(
     }
 
     private fun scriptFor(url: String?): String {
-        val candidates = listOfNotNull(
-            url,
-            webView?.url,
-            pendingUrl,
-            channels.getOrNull(currentIndex)?.url,
-        )
-        val mgtv = candidates.any { candidate ->
-            val host = runCatching { Uri.parse(candidate).host }.getOrNull()
-            isMgtvHost(host)
+        val pageUrl = webView?.url ?: pendingUrl ?: url
+            ?: channels.getOrNull(currentIndex)?.url
+        val host = pageUrl?.let {
+            runCatching { Uri.parse(webUrl(it)).host }.getOrNull()
         }
-        val asset = if (mgtv) "js/mgtv_live.js" else "js/ysp_live.js"
+        val asset = when {
+            isYangshipinHost(host) -> "js/ysp_live.js"
+            isMgtvHost(host) -> "js/mgtv_live.js"
+            else -> "js/web_live.js"
+        }
         return scripts.getOrPut(asset) {
             runCatching {
                 context.assets.open(asset).bufferedReader().use { it.readText() }
@@ -943,11 +942,10 @@ private class WebViewLiveController(
     }
 
     private fun canInPage(targetUrl: String): Boolean {
-        val targetHost = Uri.parse(targetUrl).host
-        if (!isYangshipinHost(targetHost) && !isMgtvHost(targetHost)) return false
         val current = webView?.url ?: return false
         val currentUri = runCatching { Uri.parse(current) }.getOrNull() ?: return false
         val targetUri = runCatching { Uri.parse(targetUrl) }.getOrNull() ?: return false
+        if (!isAllowedHost(currentUri.host) || !isAllowedHost(targetUri.host)) return false
         return sameSiteHost(currentUri.host) == sameSiteHost(targetUri.host) &&
             currentUri.path == targetUri.path
     }
@@ -964,7 +962,9 @@ private class WebViewLiveController(
             h == "cctv.com" || h.endsWith(".cctv.com") ||
             h == "cctv.cn" || h.endsWith(".cctv.cn") ||
             h == "mgtv.com" || h.endsWith(".mgtv.com") ||
-            h == "hitv.com" || h.endsWith(".hitv.com")
+            h == "hitv.com" || h.endsWith(".hitv.com") ||
+            h == "nmtv.cn" || h.endsWith(".nmtv.cn") ||
+            h == "ngcz.tv" || h.endsWith(".ngcz.tv")
     }
 
     private fun isYangshipinHost(host: String?): Boolean {

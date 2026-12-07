@@ -31,14 +31,36 @@
       "object-fit:contain!important;object-position:center center!important;" +
       "transform:none!important;zoom:1!important;background:#000!important;" +
       "z-index:2147483647!important;}" +
+      // PC 版直播页：播放器/频道栏是 flex 两列，频道栏固定 320px，
+      // 播放器高度 calc(56.25vw - 320px) 在窄屏会变成负数并回落到 400px。
+      // 这里直接把播放器接管成铺满视口的一层。
+      ".live-channel,.live-channel .content,.live-channel .content .player-container," +
+      ".live-channel .content .player-container .player," +
+      ".live-channel .content .player-container .player .client-only," +
+      ".live-channel .content .player-container .player .mgtv-live-player," +
+      ".video-area,.live-player,.mg-player," +
+      ".video-area .video-wrap,.live-player .video-wrap,.mg-player .mg-player-display{" +
+      "position:fixed!important;left:0!important;top:0!important;" +
+      "width:100vw!important;height:100vh!important;max-width:none!important;" +
+      "max-height:none!important;min-height:0!important;margin:0!important;" +
+      "padding:0!important;border-radius:0!important;overflow:visible!important;" +
+      "display:block!important;background:#000!important;z-index:2147483645!important;}" +
+      // 隐藏页面框架和右侧频道栏；用 visibility 而不是 display，
+      // 保留 a.channel 的布局和可点击性，页内换台仍可用。
+      ".channel-left-list,.channel-left-list__header,.m-topheader,.mgtv-header," +
+      ".live-channel .content .player-container .channels," +
+      ".live-channel .content .bg-layer,.live-channel .content .bg-decorator," +
+      ".live-channel .content .player-container .player .jump-btn," +
+      ".live-channel .content .events,.live-channel .content .review," +
+      ".mgtv-player-aside,.side-floatbtn,.hitv_footer,.mango-control-bar," +
+      "[class*='top-header'],[class*='header-v2'],[class*='footer']," +
+      "[class*='download'],[class*='recommend'],[class*='sidebar']" +
+      "{visibility:hidden!important;pointer-events:none!important;}" +
       "mango-centerstatelayer,mango-kernel-layer,mango-vip-layer," +
-      "mango-centerStateLayer,mango-kerne-layer,mango-vip-layer," +
+      "mango-centerStateLayer,mango-kerne-layer," +
       ".mgtv-live-player .player-layer,.mgtv-live-player .player-mask," +
       ".mgtv-live-player .player-loading,[class*='video-ad'],[class*='ad-player']," +
-      ".ad-container,.mgtv-ad{display:none!important;visibility:hidden!important;}" +
-      "[class*='top-header'],[class*='header-v2'],[class*='footer']," +
-      "[class*='download'],[class*='recommend']" +
-      "{display:none!important;}" +
+      ".ad-container,.mgtv-ad,.mgad{display:none!important;visibility:hidden!important;}" +
       "video::-webkit-media-controls{display:none!important}";
     (doc.head || doc.documentElement).appendChild(style);
   }
@@ -302,15 +324,21 @@
 
   window.__tvboxBoot = function (seq, name) {
     window.__bbSeq = seq;
-    cssOnce();
-    layout();
-    waitReady(seq);
-    setInterval(layout, 1000);
+    try { cssOnce(); } catch (e) {}
+    try { layout(); } catch (e) {}
+    try { waitReady(seq); } catch (e) {}
+    if (!window.__bbLayoutTimer) {
+      window.__bbLayoutTimer = setInterval(function () {
+        try { layout(); } catch (e) {}
+      }, 1000);
+    }
     if (name) {
       // 频道列表可能比页面 onPageFinished 晚一点渲染，最多重试 3 秒
       var tries = 0;
       var clickTimer = setInterval(function () {
-        if (clickChannel(name) || ++tries >= 10) {
+        var ok = false;
+        try { ok = clickChannel(name); } catch (e) {}
+        if (ok || ++tries >= 10) {
           clearInterval(clickTimer);
         }
       }, 300);
