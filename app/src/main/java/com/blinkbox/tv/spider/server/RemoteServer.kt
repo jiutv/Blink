@@ -2,7 +2,6 @@ package com.blinkbox.tv.spider.server
 
 import android.content.Context
 import android.os.Environment
-import android.util.Log
 
 import com.blinkbox.tv.spider.JarProxyBridge
 import com.blinkbox.tv.spider.SpiderInstanceBridge
@@ -21,8 +20,6 @@ import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.PushbackInputStream
-import java.net.Inet4Address
-import java.net.NetworkInterface
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Collections
@@ -40,13 +37,13 @@ import java.util.concurrent.atomic.AtomicLong
  *   /proxy?go=bom       → StreamProxy.removeBOMFromM3U8
  *   /proxyM3u8?k=       → 内存中的净化后 m3u8
  *   /cache?do=get|set|del → JS 源缓存
- *   /file/...           → 外部存储文件
+ *   /file/...           → 外置存储文件（仅本机回环可访问）
  */
 class RemoteServer(
     port: Int,
     private val hostContext: Context,
     private val jsLoader: JsLoader,
-) : NanoHTTPD(port) {
+) : NanoHTTPD("127.0.0.1", port) {
 
     @Volatile
     private var isStarted = false
@@ -67,7 +64,8 @@ class RemoteServer(
 
     fun isStarting(): Boolean = isStarted
 
-    fun serverAddress(): String = "http://" + getLocalIPAddress() + ":" + serverPort + "/"
+    // 只暴露回环地址：clan:// 自引用与播放器代理都走 127.0.0.1，避免局域网任意设备访问。
+    fun serverAddress(): String = loadAddress()
 
     fun loadAddress(): String = "http://127.0.0.1:" + serverPort + "/"
 
@@ -179,17 +177,18 @@ class RemoteServer(
 
     private fun handleFile(fileName: String): NanoHTTPD.Response {
         return try {
-            val relative = fileName.substring(6)
-            if (relative.contains("..")) {
+            val relative = fileName.substring(6).replace('\\', '/')
+            val root = Environment.getExternalStorageDirectory().canonicalFile
+            val localFile = File(root, relative).canonicalFile
+            // canonicalPath 校验：同时拦住 ".." 与软链接逃逸
+            if (localFile.path != root.path && !localFile.path.startsWith(root.path + File.separator)) {
                 return createPlainTextResponse(NanoHTTPD.Response.Status.FORBIDDEN, "Forbidden")
             }
-            val root = Environment.getExternalStorageDirectory().absolutePath
-            val localFile = File("$root/$relative")
             when {
                 localFile.isDirectory -> NanoHTTPD.newFixedLengthResponse(
                     NanoHTTPD.Response.Status.OK,
                     NanoHTTPD.MIME_PLAINTEXT,
-                    fileList(root, relative),
+                    fileList(root.absolutePath, relative),
                 )
 
                 localFile.isFile -> NanoHTTPD.newChunkedResponse(
@@ -362,29 +361,5 @@ class RemoteServer(
         @JvmStatic
         fun createPlainTextResponse(status: NanoHTTPD.Response.IStatus, text: String?): NanoHTTPD.Response =
             NanoHTTPD.newFixedLengthResponse(status, NanoHTTPD.MIME_PLAINTEXT, text)
-
-        @JvmStatic
-        fun getLocalIPAddress(): String {
-            return try {
-                val interfaces = NetworkInterface.getNetworkInterfaces()
-                while (interfaces.hasMoreElements()) {
-                    val networkInterface = interfaces.nextElement()
-                    val name = networkInterface.displayName
-                    if (name != "eth0" && name != "wlan0") continue
-                    val addresses = networkInterface.inetAddresses
-                    while (addresses.hasMoreElements()) {
-                        val address = addresses.nextElement()
-                        if (!address.isLoopbackAddress && address is Inet4Address) {
-                            val host = address.hostAddress
-                            if (!host.isNullOrEmpty()) return host
-                        }
-                    }
-                }
-                "0.0.0.0"
-            } catch (th: Throwable) {
-                Log.w("BlinkProxy", "读取本机 IP 失败：${th.message}")
-                "0.0.0.0"
-            }
-        }
     }
 }

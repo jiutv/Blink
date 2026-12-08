@@ -102,12 +102,34 @@ jobs:
           echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "Resolved version: v${VERSION_NAME} (${VERSION_CODE})"
 
-      - name: Build release APK
+      - name: Prepare signing key
+        id: signing
         env:
-          KEYSTORE_PATH: ${{ github.workspace }}/keystore/blinkbox-release.jks
-          KEYSTORE_PASSWORD: blinkbox123
-          KEY_ALIAS: blinkbox
-          KEY_PASSWORD: blinkbox123
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_BASE64:-}" ] && [ -n "${KEYSTORE_PASSWORD:-}" ] && [ -n "${KEY_ALIAS:-}" ]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/blinkbox-release.jks"
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            {
+              echo "KEYSTORE_PATH=$KEYSTORE_PATH"
+              echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "KEY_ALIAS=$KEY_ALIAS"
+              echo "KEY_PASSWORD=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+              echo "SIGNED=true"
+            } >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "签名密钥已从 Secrets 载入"
+          else
+            echo "::warning::未配置 KEYSTORE_BASE64/KEYSTORE_PASSWORD/KEY_ALIAS，本次构建不签名并跳过发布"
+            echo "SIGNED=false" >> "$GITHUB_ENV"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build release APK
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease \
@@ -117,7 +139,13 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/BlinkBox-${{ steps.version.outputs.name }}.apk"
+          SRC="$(ls app/build/outputs/apk/release/*.apk | head -n1)"
+          if [ "${SIGNED}" = "true" ]; then
+            NAME="BlinkBox-${{ steps.version.outputs.name }}.apk"
+          else
+            NAME="BlinkBox-${{ steps.version.outputs.name }}-unsigned.apk"
+          fi
+          cp "$SRC" "dist/$NAME"
           ls -lh dist
 
       - name: Upload artifact
@@ -128,6 +156,7 @@ jobs:
           if-no-files-found: error
 
       - name: Create GitHub Release
+        if: steps.signing.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

@@ -7,8 +7,19 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val releaseKeystore = file(System.getenv("KEYSTORE_PATH") ?: "${rootDir}/keystore/blinkbox-release.jks")
-val hasReleaseKeystore = releaseKeystore.exists()
+// 签名密钥只从环境变量读取（CI 用 Secrets 注入），仓库内不再保存任何 keystore。
+val releaseStoreFile = System.getenv("KEYSTORE_PATH")
+    ?.takeIf { it.isNotBlank() }
+    ?.let { file(it) }
+    ?.takeIf { it.exists() }
+val releaseStorePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+val releaseKeyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
+val releaseKeyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: releaseStorePassword
+val hasReleaseSigning = releaseStoreFile != null && releaseStorePassword != null && releaseKeyAlias != null
+
+if (System.getenv("KEYSTORE_PATH") != null && !hasReleaseSigning) {
+    logger.warn("KEYSTORE_PATH 已设置但密码/别名缺失或密钥文件不存在，release 将不签名")
+}
 
 android {
     namespace = "com.blinkbox.tv"
@@ -23,12 +34,12 @@ android {
     }
 
     signingConfigs {
-        if (hasReleaseKeystore) {
+        if (hasReleaseSigning) {
             create("release") {
-                storeFile = releaseKeystore
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "blinkbox123"
-                keyAlias = System.getenv("KEY_ALIAS") ?: "blinkbox"
-                keyPassword = System.getenv("KEY_PASSWORD") ?: "blinkbox123"
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
@@ -40,7 +51,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            if (hasReleaseKeystore) {
+            if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }

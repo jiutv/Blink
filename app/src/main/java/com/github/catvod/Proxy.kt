@@ -3,8 +3,6 @@ package com.github.catvod
 import com.blinkbox.tv.spider.js.AppContextHolder
 
 import java.io.File
-import java.net.Inet4Address
-import java.net.NetworkInterface
 
 /**
  * JS 源代理地址：
@@ -41,34 +39,18 @@ class Proxy {
             return if (saved in 1..65535) saved else DEFAULT_PORT
         }
 
+        /**
+         * 代理服务只绑定 127.0.0.1，因此无论调用方传 true 还是 false 都返回回环地址，
+         * 避免生成局域网可达地址后被其它设备利用。
+         */
         @JvmStatic
-        fun getUrl(local: Boolean): String =
-            "http://" + (if (local) "127.0.0.1" else getIp()) + ":" + getPort() + "/proxy"
+        @Suppress("UNUSED_PARAMETER")
+        fun getUrl(local: Boolean): String = "http://127.0.0.1:" + getPort() + "/proxy"
 
         /** TVBox 配置里的 `proxy://` 播放地址转为本地代理地址。 */
         @JvmStatic
         fun normalize(url: String): String =
             if (url.startsWith("proxy://")) getUrl(true) + "?" + url.removePrefix("proxy://") else url
-
-        private fun getIp(): String {
-            try {
-                val interfaces = NetworkInterface.getNetworkInterfaces()
-                while (interfaces.hasMoreElements()) {
-                    val networkInterface = interfaces.nextElement()
-                    val name = networkInterface.displayName
-                    if (name != "eth0" && name != "wlan0") continue
-                    val addresses = networkInterface.inetAddresses
-                    while (addresses.hasMoreElements()) {
-                        val address = addresses.nextElement()
-                        if (!address.isLoopbackAddress && address is Inet4Address) {
-                            return address.hostAddress ?: "127.0.0.1"
-                        }
-                    }
-                }
-            } catch (ignored: Throwable) {
-            }
-            return "127.0.0.1"
-        }
     }
 }
 

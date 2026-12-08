@@ -12,5 +12,7 @@ local.properties
 *.apk
 *.aab
 *.keystore
+*.jks
+/keystore/
 .uploads/
 .kotlin/
