@@ -17,6 +17,9 @@ val releaseKeyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
 val releaseKeyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: releaseStorePassword
 val hasReleaseSigning = releaseStoreFile != null && releaseStorePassword != null && releaseKeyAlias != null
 
+// R8 默认开启；出现兼容问题时可用 -PdisableR8=true 临时关闭后定位
+val r8Enabled = (project.findProperty("disableR8") as String?)?.toBoolean() != true
+
 if (System.getenv("KEYSTORE_PATH") != null && !hasReleaseSigning) {
     logger.warn("KEYSTORE_PATH 已设置但密码/别名缺失或密钥文件不存在，release 将不签名")
 }
@@ -46,7 +49,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = r8Enabled
+            isShrinkResources = r8Enabled
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

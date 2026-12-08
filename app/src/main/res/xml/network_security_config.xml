@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  IPTV 源大量使用 http 直播地址，因此保留明文能力；
+  但证书信任链收紧为「仅系统 CA」，不再信任用户安装的证书，
+  避免通过安装根证书对 https 的配置接口/解析接口做中间人抓改。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
