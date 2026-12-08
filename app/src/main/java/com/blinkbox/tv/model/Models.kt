@@ -326,8 +326,10 @@ data class AppSettings(
     val ambientMotion: Boolean = true,
     val dohEnabled: Boolean = false,
     val filterAds: Boolean = true,
-    /** 播放内核：EXO_AUTO / EXO_FFMPEG / EXO_DEFAULT / EXO_HARDWARE / EXO_SOFTWARE */
-    val playerKernel: String = "EXO_AUTO",
+    /** 播放内核：EXO_FFMPEG（Media3 + FFmpeg）/ EXO_DEFAULT（Media3）/ MEDIA_PLAYER（系统 MediaPlayer） */
+    val playerKernel: String = "EXO_FFMPEG",
+    /** 解码策略：AUTO（自动硬解优先）/ HARDWARE（强制硬解）/ SOFTWARE（强制软解）；系统 MediaPlayer 忽略此项 */
+    val decodeStrategy: String = "AUTO",
     /** 全局主题：AUTO / LIGHT / DARK */
     val playerTheme: String = "LIGHT",
     /** 播放失败时自动切换线路/片源 */

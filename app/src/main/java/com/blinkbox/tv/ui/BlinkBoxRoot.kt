@@ -48,6 +48,7 @@ import com.blinkbox.tv.ui.components.BottomBar
 import com.blinkbox.tv.ui.components.NavTab
 import com.blinkbox.tv.ui.components.glass
 import com.blinkbox.tv.ui.screens.ConfigManagementScreen
+import com.blinkbox.tv.ui.screens.DohSettingsScreen
 import com.blinkbox.tv.ui.screens.HomeChannel
 import com.blinkbox.tv.ui.screens.HomeScreen
 import com.blinkbox.tv.ui.screens.LibraryScreen
@@ -71,6 +72,7 @@ sealed interface Screen {
     data object Library : Screen
     data object Settings : Screen
     data object ConfigManagement : Screen
+    data object DohSettings : Screen
     data class WebSandbox(val url: String) : Screen
     data class WebViewLive(
         val channels: List<LiveChannel>,
@@ -347,6 +349,7 @@ fun BlinkBoxRoot(
                     it.siteKey == detailItem.siteKey && it.id == detailItem.id
                 },
                 playerKernel = state.settings.playerKernel,
+                decodeStrategy = state.settings.decodeStrategy,
                 themeMode = state.settings.playerTheme,
                 danmakuTemplate = state.config.danmaku,
                 onBack = { pop() },
@@ -514,9 +517,10 @@ fun BlinkBoxRoot(
                         onCustomHarmony = { vm.setCustomHarmony(it) },
                         onGlass = { vm.setGlassStrength(it) },
                         onMotion = { vm.setAmbientMotion(it) },
-                        onDoh = { vm.setDohEnabled(it) },
+                        onOpenDoh = { push(Screen.DohSettings) },
                         onFilterAds = { vm.setFilterAds(it) },
                         onPlayerKernel = { vm.setPlayerKernel(it) },
+                        onDecodeStrategy = { vm.setDecodeStrategy(it) },
                         onPlayerTheme = { vm.setPlayerTheme(it) },
                         onAutoSwitchSource = { vm.setAutoSwitchSource(it) },
                         diagnostics = diagnostics,
@@ -547,6 +551,13 @@ fun BlinkBoxRoot(
                         onExportSources = { vm.exportSources(it) },
                         onImportSources = { vm.importSources(it) },
                         onRetry = { vm.reloadSources() },
+                        modifier = contentModifier,
+                    )
+
+                    Screen.DohSettings -> DohSettingsScreen(
+                        enabled = state.settings.dohEnabled,
+                        onDoh = { vm.setDohEnabled(it) },
+                        onBack = { pop() },
                         modifier = contentModifier,
                     )
 
@@ -584,6 +595,7 @@ fun BlinkBoxRoot(
             Screen.Library -> NavTab.Library
             Screen.Settings -> NavTab.Settings
             Screen.ConfigManagement -> NavTab.Settings
+            Screen.DohSettings -> NavTab.Settings
             else -> null
         }
         if (currentTab != null) {

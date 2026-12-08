@@ -266,7 +266,9 @@ fun PlayerScreen(
     preferredEpisodeName: String? = null,
     /** 当前影片的历史记录，用于竖屏“继续观看”和剧集进度线。 */
     resumeEntry: HistoryEntry? = null,
-    playerKernel: String = "EXO_AUTO",
+    playerKernel: String = "EXO_FFMPEG",
+    /** 解码策略：AUTO / HARDWARE / SOFTWARE（系统 MediaPlayer 内核忽略） */
+    decodeStrategy: String = "AUTO",
     /** 播放页主题：AUTO / LIGHT / DARK（来自全局设置） */
     themeMode: String = "LIGHT",
     /** 配置根级的弹幕地址模板，JAR 未返回 danmaku 时使用 */
@@ -428,22 +430,24 @@ fun PlayerScreen(
     fun touchControls() {
         lastInteractionAt = System.currentTimeMillis()
     }
-    // 播放内核（local，和设置页 sync，播放面板里可切）
-    var decoderPref by remember { mutableStateOf(playerKernel) }
+    // 播放内核（EXO_FFMPEG / EXO_DEFAULT / MEDIA_PLAYER）与解码策略（AUTO / HARDWARE / SOFTWARE）分开控制
+    var kernelPref by remember { mutableStateOf(playerKernel) }
+    var strategyPref by remember { mutableStateOf(decodeStrategy) }
     // 解码失败后的临时自动降级；只对当前这一集有效，换集/换线/换片后恢复用户选择
-    var autoDecoder by remember(item.siteKey, item.id) { mutableStateOf<String?>(null) }
-    // 实际用于构建播放器的解码方式 = 用户选择 + 临时降级
-    val activeDecoder = autoDecoder ?: decoderPref
-    // 已应用到播放器的解码方式：用于区分“切解码”和“换集”，避免换集时重复起播
-    var decoderApplied by remember(item.siteKey, item.id) { mutableStateOf(activeDecoder) }
+    var autoStrategy by remember(item.siteKey, item.id) { mutableStateOf<String?>(null) }
+    // 内核决定播放器实现；策略只在内核支持时生效，系统 MediaPlayer 固定为自动
+    val activeKernel = kernelPref
+    val activeStrategy = if (activeKernel == "MEDIA_PLAYER") "AUTO" else (autoStrategy ?: strategyPref)
+    // 已应用的内核 + 策略组合：用于区分“切解码”和“换集”，避免换集时重复起播
+    var decoderApplied by remember(item.siteKey, item.id) { mutableStateOf(activeKernel to activeStrategy) }
 
     /** 切集/换线统一入口：换集后自动降级失效，回到用户选择的解码策略。 */
     fun switchEpisodeIndex(newIndex: Int) {
         if (newIndex == index) return
-        if (autoDecoder != null) {
-            autoDecoder = null
+        if (autoStrategy != null) {
+            autoStrategy = null
             // 同步标记，避免解码 effect 把“换集”当成“切解码”再重播一次
-            decoderApplied = decoderPref
+            decoderApplied = kernelPref to strategyPref
         }
         index = newIndex
     }
@@ -517,31 +521,28 @@ fun PlayerScreen(
         DefaultBandwidthMeter.getSingletonInstance(context)
     }
 
-    val player = remember(activeDecoder) {
-        // 解码策略：
-        // EXO_AUTO：自动，硬解优先，解码失败自动切软解（默认，AVBox 同款）
-        // EXO_FFMPEG：硬解优先 + MediaCodec 软解 + Jellyfin ffmpeg 扩展三重兜底
-        // EXO_DEFAULT：硬解优先 + MediaCodec 软解兜底
-        // EXO_HARDWARE：纯硬解，不做任何回退
-        // EXO_SOFTWARE：真正优先 Android 软件解码器（c2.android.* / OMX.google.*），失败再由 ffmpeg 兜底
-        // MEDIA_PLAYER：映射到 EXO_DEFAULT
-        // 注意：这里用的是 activeDecoder，自动降级只改当前播放器，不改用户设置
+    val player = remember(activeKernel, activeStrategy) {
+        // 内核：
+        // EXO_FFMPEG：Media3 + Jellyfin ffmpeg 扩展（格式最全）
+        // EXO_DEFAULT：Media3 默认内核
+        // MEDIA_PLAYER：当前映射到 EXO_DEFAULT，策略固定自动，不参与自动降级
+        // 策略：
+        // AUTO：硬解优先 + 解码失败回退
+        // HARDWARE：强制硬解，不做回退
+        // SOFTWARE：优先 Android 软件解码器
+        // 注意：这里用的是 active*，自动降级只改当前播放器，不改用户设置
         val factory = DefaultRenderersFactory(context).apply {
-            when (activeDecoder) {
-                "EXO_HARDWARE" -> {
+            if (activeKernel == "EXO_FFMPEG") {
+                setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            }
+            when (activeStrategy) {
+                "HARDWARE" -> {
                     setMediaCodecSelector(MediaCodecSelector.DEFAULT)
                     setEnableDecoderFallback(false)
                 }
-                "EXO_SOFTWARE" -> {
-                    // 之前这里只开了 fallback，实际仍然硬解优先，导致“切软解”无效
+                "SOFTWARE" -> {
                     setMediaCodecSelector(MediaCodecSelector.PREFER_SOFTWARE)
                     setEnableDecoderFallback(true)
-                    setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-                }
-                "EXO_FFMPEG", "EXO_AUTO" -> {
-                    setMediaCodecSelector(MediaCodecSelector.DEFAULT)
-                    setEnableDecoderFallback(true)
-                    setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 }
                 else -> {
                     setMediaCodecSelector(MediaCodecSelector.DEFAULT)
@@ -1083,25 +1084,24 @@ fun PlayerScreen(
                     code == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED
 
                 // 第一层：解码失败先切软解；软解仍失败再切硬解试一次，之后才换线
-                if (episode != null && decodeError) {
-                    val current = autoDecoder ?: decoderPref
+                // 系统 MediaPlayer 内核不支持策略切换，不参与自动降级
+                if (episode != null && decodeError && activeKernel != "MEDIA_PLAYER") {
+                    val current = autoStrategy ?: strategyPref
                     val next = when {
-                        current != "EXO_SOFTWARE" && "EXO_SOFTWARE" !in decodeAttempts ->
-                            "EXO_SOFTWARE"
-                        current != "EXO_HARDWARE" && "EXO_HARDWARE" !in decodeAttempts ->
-                            "EXO_HARDWARE"
+                        current != "SOFTWARE" && "SOFTWARE" !in decodeAttempts -> "SOFTWARE"
+                        current != "HARDWARE" && "HARDWARE" !in decodeAttempts -> "HARDWARE"
                         else -> null
                     }
                     if (next != null) {
                         decodeAttempts += current
-                        failoverHint = if (next == "EXO_SOFTWARE") {
+                        failoverHint = if (next == "SOFTWARE") {
                             "解码失败，已切换软解并继续播放"
                         } else {
                             "解码失败，已切换硬解并继续播放"
                         }
                         pendingDecoderResumeMs = position
-                        // 只改本次播放的临时解码方式，不动用户设置
-                        autoDecoder = next
+                        // 只改本次播放的临时解码策略，不动用户设置
+                        autoStrategy = next
                         return
                     }
                 }
@@ -1174,11 +1174,12 @@ fun PlayerScreen(
         }
     }
 
-    // 切换解码方式会重建播放器实例，这里按切换前的进度重新拉起当前集，避免停在黑屏。
+    // 切换内核或解码策略会重建播放器实例，这里按切换前的进度重新拉起当前集，避免停在黑屏。
     // 只切解码时复用已解析好的播放源：不重新请求 JAR/解析接口，也不会清掉时移状态。
-    LaunchedEffect(activeDecoder) {
-        if (activeDecoder == decoderApplied) return@LaunchedEffect
-        decoderApplied = activeDecoder
+    LaunchedEffect(activeKernel, activeStrategy) {
+        val applied = activeKernel to activeStrategy
+        if (applied == decoderApplied) return@LaunchedEffect
+        decoderApplied = applied
         val resume = pendingDecoderResumeMs
         pendingDecoderResumeMs = 0L
         val episode = episodes.getOrNull(index) ?: return@LaunchedEffect
@@ -1567,7 +1568,7 @@ fun PlayerScreen(
                     PlaybackInfoOsd(
                         width = videoWidth,
                         height = videoHeight,
-                        decoderPref = decoderPref,
+                        decoderText = decoderLabel(activeKernel, activeStrategy),
                         speed = speed,
                         positionMs = playPosition,
                         durationMs = playDuration,
@@ -1739,7 +1740,7 @@ fun PlayerScreen(
                         PlaybackInfoOsd(
                             width = videoWidth,
                             height = videoHeight,
-                            decoderPref = decoderPref,
+                            decoderText = decoderLabel(activeKernel, activeStrategy),
                             speed = speed,
                             positionMs = playPosition,
                             durationMs = playDuration,
@@ -2006,7 +2007,8 @@ fun PlayerScreen(
                         "未选择"
                     },
                     resizeMode = resizeMode,
-                    decoderPref = decoderPref,
+                    kernelPref = kernelPref,
+                    strategyPref = strategyPref,
                     subtitleOffsetMs = subtitleOffsetMs,
                     subtitleSizeDp = subtitleSizeDp,
                     introSkipSec = introSkipSec,
@@ -2034,19 +2036,30 @@ fun PlayerScreen(
                     },
                     onAudio = { cycleAudio() },
                     onResize = { resizeMode = it },
-                    onDecoder = { selected ->
+                    onKernel = { selected ->
                         // 手动切换视为新的解码尝试，清掉之前的自动降级记录
                         decodeAttempts.clear()
-                        // 有效解码器没变就不必重建播放器，也不留续播进度
-                        val currentlyActive = autoDecoder ?: decoderPref
-                        if (selected != currentlyActive) {
-                            pendingDecoderResumeMs = player.currentPosition.coerceAtLeast(0L)
+                        val currentlyActive = activeKernel to activeStrategy
+                        val nextStrategy = if (selected == "MEDIA_PLAYER") "AUTO" else strategyPref
+                        pendingDecoderResumeMs = if ((selected to nextStrategy) != currentlyActive) {
+                            player.currentPosition.coerceAtLeast(0L)
                         } else {
-                            pendingDecoderResumeMs = 0L
+                            0L
                         }
                         // 用户显式选择优先于自动降级
-                        autoDecoder = null
-                        decoderPref = selected
+                        autoStrategy = null
+                        kernelPref = selected
+                    },
+                    onStrategy = { selected ->
+                        decodeAttempts.clear()
+                        val currentlyActive = activeKernel to activeStrategy
+                        pendingDecoderResumeMs = if ((kernelPref to selected) != currentlyActive) {
+                            player.currentPosition.coerceAtLeast(0L)
+                        } else {
+                            0L
+                        }
+                        autoStrategy = null
+                        strategyPref = selected
                     },
                     onSubtitleOffset = { subtitleOffsetMs = it },
                     onSubtitleSize = { subtitleSizeDp = it },
@@ -3656,7 +3669,8 @@ private fun PlaybackSettingsSheet(
     subtitleTrackLabel: String,
     externalSubtitleLabel: String,
     resizeMode: Int,
-    decoderPref: String,
+    kernelPref: String,
+    strategyPref: String,
     subtitleOffsetMs: Int,
     subtitleSizeDp: Float,
     introSkipSec: Int,
@@ -3677,7 +3691,8 @@ private fun PlaybackSettingsSheet(
     onPickSubtitle: () -> Unit,
     onAudio: () -> Unit,
     onResize: (Int) -> Unit,
-    onDecoder: (String) -> Unit,
+    onKernel: (String) -> Unit,
+    onStrategy: (String) -> Unit,
     onSubtitleOffset: (Int) -> Unit,
     onSubtitleSize: (Float) -> Unit,
     onIntroSkip: (Int) -> Unit,
@@ -3710,16 +3725,22 @@ private fun PlaybackSettingsSheet(
     val speedLabels = speedOptions.map { formatSpeed(it) }
     val speedSelected = speedOptions.indexOfFirst { kotlin.math.abs(it - speed) < 0.01f }.coerceAtLeast(2)
 
-    // 解码方式
-    val decoderOptions = listOf(
-        "EXO_AUTO" to "自动",
-        "EXO_FFMPEG" to "FFmpeg",
-        "EXO_HARDWARE" to "硬解",
-        "EXO_SOFTWARE" to "软解",
-        "EXO_DEFAULT" to "默认",
+    // 播放内核（决定播放器实现）与解码策略（只控制硬解/软解）
+    val kernelOptions = listOf(
+        "EXO_FFMPEG" to "Media3+FFmpeg",
+        "EXO_DEFAULT" to "Media3",
+        "MEDIA_PLAYER" to "系统",
     )
-    val decoderLabels = decoderOptions.map { it.second }
-    val decoderSelected = decoderOptions.indexOfFirst { it.first == decoderPref }.coerceAtLeast(0)
+    val kernelLabels = kernelOptions.map { it.second }
+    val kernelSelected = kernelOptions.indexOfFirst { it.first == kernelPref }.coerceAtLeast(0)
+
+    val strategyOptions = listOf(
+        "AUTO" to "自动",
+        "HARDWARE" to "硬解",
+        "SOFTWARE" to "软解",
+    )
+    val strategyLabels = strategyOptions.map { it.second }
+    val strategySelected = strategyOptions.indexOfFirst { it.first == strategyPref }.coerceAtLeast(0)
 
     // 定时关闭
     val sleepOptions = listOf(0 to "关", 15 to "15 分", 30 to "30 分", 60 to "60 分", 120 to "120 分")
@@ -3820,10 +3841,25 @@ private fun PlaybackSettingsSheet(
                     onResize(resizeEntries[idx].first)
                 }
                 Spacer(Modifier.height(14.dp))
-                FieldLabel("解码方式")
+                FieldLabel("播放内核")
                 Spacer(Modifier.height(6.dp))
-                SheetChipRow(labels = decoderLabels, selected = decoderSelected, accent = accent) { idx ->
-                    onDecoder(decoderOptions[idx].first)
+                SheetChipRow(labels = kernelLabels, selected = kernelSelected, accent = accent) { idx ->
+                    onKernel(kernelOptions[idx].first)
+                }
+                if (kernelPref != "MEDIA_PLAYER") {
+                    Spacer(Modifier.height(14.dp))
+                    FieldLabel("解码策略")
+                    Spacer(Modifier.height(6.dp))
+                    SheetChipRow(labels = strategyLabels, selected = strategySelected, accent = accent) { idx ->
+                        onStrategy(strategyOptions[idx].first)
+                    }
+                } else {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "系统 MediaPlayer 不支持硬解 / 软解策略",
+                        color = skin.muted,
+                        fontSize = 11.sp,
+                    )
                 }
                 Spacer(Modifier.height(10.dp))
                 SettingRow(
@@ -4006,7 +4042,7 @@ private fun fillDanmakuTemplate(template: String, name: String, episode: String)
 private fun PlaybackInfoOsd(
     width: Int,
     height: Int,
-    decoderPref: String,
+    decoderText: String,
     speed: Float,
     positionMs: Int,
     durationMs: Int,
@@ -4041,7 +4077,7 @@ private fun PlaybackInfoOsd(
         }
         Spacer(Modifier.height(8.dp))
         OsdLine("分辨率", if (width > 0 && height > 0) "${width}×${height}" else "未知")
-        OsdLine("解码", decoderLabel(decoderPref))
+        OsdLine("解码", decoderText)
         OsdLine("倍速", formatSpeed(speed))
         OsdLine(
             "进度",
@@ -4077,12 +4113,19 @@ private fun OsdLine(label: String, value: String) {
     }
 }
 
-private fun decoderLabel(pref: String): String = when (pref) {
-    "EXO_AUTO" -> "自动"
-    "EXO_FFMPEG" -> "FFmpeg"
-    "EXO_HARDWARE" -> "硬解"
-    "EXO_SOFTWARE" -> "软解"
-    else -> "默认"
+private fun decoderLabel(kernel: String, strategy: String): String {
+    val kernelLabel = when (kernel) {
+        "EXO_FFMPEG" -> "Media3+FFmpeg"
+        "MEDIA_PLAYER" -> "系统"
+        else -> "Media3"
+    }
+    if (kernel == "MEDIA_PLAYER") return kernelLabel
+    val strategyLabel = when (strategy) {
+        "HARDWARE" -> "硬解"
+        "SOFTWARE" -> "软解"
+        else -> "自动"
+    }
+    return "$kernelLabel·$strategyLabel"
 }
 
 private fun formatSubtitleOffset(ms: Int): String = when {
