@@ -392,16 +392,16 @@ fun PlayerScreen(
             danmakuItems = DanmakuLoader.load(danmakuUrl).getOrDefault(emptyList())
         }
     }
-    // 跳过片头/片尾（秒），0 = 关闭；按剧记忆，未设置时回落到全局默认值
+    // 跳过片头/片尾：-1 = 自动跟随片源，0 = 关闭，>0 = 手动秒数；按剧记忆
     val skipPrefs = remember {
         context.getSharedPreferences("blinkbox_player_skip", Context.MODE_PRIVATE)
     }
     val skipKey = "${item.siteKey}:${item.id}"
     var introSkipSec by remember(skipKey) {
-        mutableIntStateOf(skipPrefs.getInt("intro:$skipKey", skipPrefs.getInt("intro", 0)))
+        mutableIntStateOf(skipPrefs.getInt("intro:$skipKey", SKIP_AUTO))
     }
     var outroSkipSec by remember(skipKey) {
-        mutableIntStateOf(skipPrefs.getInt("outro:$skipKey", skipPrefs.getInt("outro", 0)))
+        mutableIntStateOf(skipPrefs.getInt("outro:$skipKey", SKIP_AUTO))
     }
     // 数据源下发的 skips（片头 / 中段 / 片尾），由 startSource 填充
     var activeSkips by remember(skipKey) { mutableStateOf(emptyList<PlaybackSkip>()) }
@@ -1227,18 +1227,23 @@ fun PlayerScreen(
     // 时移可用时，控制栏按可拖动进度条渲染；停在直播边缘仍显示 LIVE
     val barLive = isLive && (!tsActive || tsAtLive)
 
-    // 片头/片尾跳过：按剧记忆的秒数 + 数据源 skips；超过单集一半视为无效，避免整集被吞
+    // 片头/片尾跳过：自动跟随片源 / 关闭 / 手动秒数；超过单集一半视为无效，避免整集被吞
     val skipDurationMs = playDuration.toLong()
     val skipLimitMs = skipDurationMs / 2
-    val introSkipMs = if (!isLive && skipLimitMs > 0L) {
-        (introSkipSec * 1000L).takeIf { it in 1L until skipLimitMs } ?: 0L
-    } else 0L
-    val outroSkipMs = if (!isLive && skipLimitMs > 0L) {
-        (outroSkipSec * 1000L).takeIf { it in 1L until skipLimitMs } ?: 0L
-    } else 0L
-    val introSkipVisible = introSkipMs > 0L && playPosition.toLong() < introSkipMs
-    val outroSkipVisible = outroSkipMs > 0L &&
-        (skipDurationMs - playPosition.toLong()) in 1L..outroSkipMs
+    val sourceOpeningEndMs = activeSkips.firstOrNull {
+        it.isOpening && !it.isToEnd() && it.start == 0L
+    }?.end ?: 0L
+    // 手动 = 秒数；自动 = 源片段；关闭 = 0
+    val introChipMs = if (isLive) 0L else when {
+        introSkipSec > 0 -> (introSkipSec * 1000L).takeIf { it in 1L until skipLimitMs } ?: 0L
+        introSkipSec == SKIP_AUTO -> sourceOpeningEndMs.takeIf { it in 1L until skipLimitMs } ?: 0L
+        else -> 0L
+    }
+    val outroChipMs = if (isLive) 0L else
+        (outroSkipSec * 1000L).takeIf { outroSkipSec > 0 && it in 1L until skipLimitMs } ?: 0L
+    val introSkipVisible = introChipMs > 0L && playPosition.toLong() < introChipMs
+    val outroSkipVisible = outroChipMs > 0L &&
+        (skipDurationMs - playPosition.toLong()) in 1L..outroChipMs
 
     // 轮询协程只跟随 player 重建，这里用最新值避免切集/换源后读到旧列表
     val latestEpisodes by rememberUpdatedState(episodes)
@@ -1283,12 +1288,16 @@ fun PlayerScreen(
                 val posMs = playPosition.toLong()
                 val skips = latestSkips
                 if (!introAutoApplied) {
+                    // 手动 = 固定秒数（覆盖片源）；自动 = 源 opening 片段；关闭 = 不跳
                     val openingEnd = skips.firstOrNull {
                         it.isOpening && !it.isToEnd() && it.start == 0L
                     }?.end?.takeIf { it in 1L until capMs } ?: 0L
-                    val configured = introSkipSec * 1000L
-                    val introMs = if (configured in 1L until capMs) configured else 0L
-                    val target = maxOf(introMs, openingEnd)
+                    val configured = introSkipSec
+                    val target = when {
+                        configured > 0 -> (configured * 1000L).takeIf { it in 1L until capMs } ?: 0L
+                        configured == SKIP_AUTO -> openingEnd
+                        else -> 0L
+                    }
                     // 续播点在片头之后时不能往回跳
                     val from = maxOf(posMs, episodeStartMs)
                     if (target > 0L && from < target) player.seekTo(target)
@@ -1300,9 +1309,16 @@ fun PlayerScreen(
                 if (!outroTriggered) {
                     val remaining = durationMs - posMs
                     val endingSegment = skips.any { it.isEnding && it.contains(posMs) }
-                    val configured = outroSkipSec * 1000L
-                    val outroMs = if (configured in 1L until capMs) configured else 0L
-                    if (endingSegment || (outroMs > 0L && remaining <= outroMs)) {
+                    val configured = outroSkipSec
+                    val trigger = when {
+                        configured > 0 -> {
+                            val outroMs = configured * 1000L
+                            outroMs in 1L until capMs && remaining <= outroMs
+                        }
+                        configured == SKIP_AUTO -> endingSegment
+                        else -> false
+                    }
+                    if (trigger) {
                         outroTriggered = true
                         if (index < latestEpisodes.lastIndex) {
                             switchEpisodeIndex(index + 1)
@@ -2054,6 +2070,8 @@ fun PlayerScreen(
                     subtitleSizeDp = subtitleSizeDp,
                     introSkipSec = introSkipSec,
                     outroSkipSec = outroSkipSec,
+                    positionMs = playPosition,
+                    durationMs = playDuration,
                     screenLocked = screenLocked,
                     sleepTimerMin = sleepTimerMin,
                     isLive = isLive,
@@ -2219,7 +2237,7 @@ fun PlayerScreen(
                 SkipChip("跳过片头") {
                     markInteractive()
                     introAutoApplied = true
-                    player.seekTo(introSkipMs)
+                    player.seekTo(introChipMs)
                 }
             }
         }
@@ -2413,6 +2431,10 @@ private val ResizeOptions = listOf(
     RESIZE_MODE_FILL to "填充",
     RESIZE_MODE_ZOOM to "裁剪",
 )
+
+// 片头/片尾跳过档位：-1 = 自动跟随片源片段，0 = 关闭，>0 = 手动秒数
+private const val SKIP_AUTO = -1
+private val SkipPresetSeconds = listOf(15, 30, 60, 90, 120)
 
 private fun formatBitrate(bps: Long): String {
     if (bps <= 0L) return ""
@@ -3716,6 +3738,8 @@ private fun PlaybackSettingsSheet(
     subtitleSizeDp: Float,
     introSkipSec: Int,
     outroSkipSec: Int,
+    positionMs: Int,
+    durationMs: Int,
     screenLocked: Boolean,
     sleepTimerMin: Int,
     isLive: Boolean,
@@ -3803,12 +3827,6 @@ private fun PlaybackSettingsSheet(
     val danmakuSpeedSelected = danmakuSpeedOptions.indexOfFirst {
         kotlin.math.abs(it - danmakuSpeed) < 0.05f
     }.coerceAtLeast(1)
-
-    // 片头/片尾跳过时长
-    val skipOptions = listOf(0, 15, 30, 45, 60, 90, 120, 150, 180)
-    val skipLabels = skipOptions.map { if (it == 0) "关" else "${it}s" }
-    val introSkipSelected = skipOptions.indexOf(introSkipSec).coerceAtLeast(0)
-    val outroSkipSelected = skipOptions.indexOf(outroSkipSec).coerceAtLeast(0)
 
     // 共享内容：双 Tab + 各组设置项（右侧抽屉与底部弹层复用同一份）
     val settingsContent: @Composable ColumnScope.() -> Unit = {
@@ -3934,21 +3952,25 @@ private fun PlaybackSettingsSheet(
                     SettingRow("自动连播", if (autoNext) "开" else "关", accent, onAutoNext)
                     SettingRow("预加载下一集", if (autoPreload) "开" else "关", accent, onAutoPreload)
                     Spacer(Modifier.height(14.dp))
-                    FieldLabel("跳过片头")
-                    Spacer(Modifier.height(6.dp))
-                    SheetChipRow(
-                        labels = skipLabels,
-                        selected = introSkipSelected,
+                    SkipSecondsEditor(
+                        label = "片头",
+                        value = introSkipSec,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        isIntro = true,
                         accent = accent,
-                    ) { idx -> onIntroSkip(skipOptions[idx]) }
-                    Spacer(Modifier.height(14.dp))
-                    FieldLabel("跳过片尾")
-                    Spacer(Modifier.height(6.dp))
-                    SheetChipRow(
-                        labels = skipLabels,
-                        selected = outroSkipSelected,
+                        onChange = onIntroSkip,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    SkipSecondsEditor(
+                        label = "片尾",
+                        value = outroSkipSec,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        isIntro = false,
                         accent = accent,
-                    ) { idx -> onOutroSkip(skipOptions[idx]) }
+                        onChange = onOutroSkip,
+                    )
                     Spacer(Modifier.height(8.dp))
                 }
                 if (audioCount > 1) {
@@ -4383,6 +4405,119 @@ private fun SettingRow(
             )
         }
     }
+}
+
+/**
+ * 片头 / 片尾编辑器：
+ * - 三态：自动（跟随片源）/ 关闭 / 手动秒数
+ * - 手动时可 ±5 秒微调、常用档位快捷选、用当前播放位置一键设定
+ */
+@Composable
+private fun SkipSecondsEditor(
+    label: String,
+    value: Int,
+    positionMs: Int,
+    durationMs: Int,
+    isIntro: Boolean,
+    accent: Color,
+    onChange: (Int) -> Unit,
+) {
+    val skin = LocalPlayerSkin.current
+    FieldLabel(label)
+    Spacer(Modifier.height(6.dp))
+    SheetChipRow(
+        labels = listOf("自动", "关闭", "手动"),
+        selected = when {
+            value < 0 -> 0
+            value == 0 -> 1
+            else -> 2
+        },
+        accent = accent,
+    ) { idx ->
+        when (idx) {
+            0 -> onChange(SKIP_AUTO)
+            1 -> onChange(0)
+            else -> onChange(if (value > 0) value else 60)
+        }
+    }
+    if (value > 0) {
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = formatSkipSeconds(value),
+                color = accent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.weight(1f))
+            MiniActionChip("−5s") { onChange((value - 5).coerceAtLeast(1)) }
+            Spacer(Modifier.width(6.dp))
+            MiniActionChip("+5s") { onChange(value + 5) }
+        }
+        Spacer(Modifier.height(8.dp))
+        MiniActionChip(if (isIntro) "用当前位置设为片头" else "用当前位置设为片尾", fill = true) {
+            val sec = if (isIntro) {
+                positionMs / 1000
+            } else {
+                (durationMs - positionMs) / 1000
+            }
+            onChange(sec.coerceAtLeast(1))
+        }
+        Spacer(Modifier.height(8.dp))
+        SheetChipRow(
+            labels = SkipPresetSeconds.map { "${it}s" },
+            selected = SkipPresetSeconds.indexOf(value),
+            accent = accent,
+        ) { idx -> onChange(SkipPresetSeconds[idx]) }
+    } else {
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = if (value < 0) "自动跟随片源标记跳过" else "关闭，不会自动跳过",
+            color = skin.muted,
+            fontSize = 11.sp,
+        )
+    }
+}
+
+/** 小号操作按钮：微调 / 用当前位置。 */
+@Composable
+private fun MiniActionChip(
+    text: String,
+    fill: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val skin = LocalPlayerSkin.current
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        Modifier
+            .then(if (fill) Modifier.fillMaxWidth() else Modifier)
+            .clip(shape)
+            .background(if (focused) skin.surfaceAlt else skin.surface)
+            .then(if (focused) Modifier.border(1.dp, skin.line, shape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = skin.text,
+            fontSize = 11.sp,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 秒数 → `1:30` / `45s`。 */
+private fun formatSkipSeconds(sec: Int): String {
+    val safe = sec.coerceAtLeast(0)
+    val m = safe / 60
+    val s = safe % 60
+    return if (m > 0) "$m:${s.toString().padStart(2, '0')}" else "${safe}s"
 }
 
 /** 换源后在新源里定位同一集：同名 → 同集号 → 名称包含 → 原下标。 */
