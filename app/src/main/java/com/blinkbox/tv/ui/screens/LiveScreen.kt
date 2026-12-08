@@ -100,6 +100,7 @@ fun LiveScreen(
     onOpenConfig: () -> Unit,
     onBack: () -> Unit,
     initialChannel: LiveChannel? = null,
+    epgUnavailable: Boolean = false,
     onChannelSelected: (LiveChannel) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -331,6 +332,16 @@ fun LiveScreen(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     val channels = currentGroup?.channels.orEmpty()
+                    if (epgUnavailable && channels.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "节目单源暂不可用，不影响直播播放",
+                                color = colors.text.copy(alpha = 0.45f),
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                     itemsIndexed(channels) { index, channel ->
                         val active = selected?.let {
                             it.url == channel.url && it.name == channel.name

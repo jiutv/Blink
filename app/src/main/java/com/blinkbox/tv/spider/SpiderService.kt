@@ -171,7 +171,13 @@ class SpiderService : Service() {
         return messenger.binder
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+
+    /** 用户从最近任务里划掉 App 时，连解析进程一起停掉，避免残留常驻通知。 */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        runCatching { stopSelf() }
+        super.onTaskRemoved(rootIntent)
+    }
 
     override fun onDestroy() {
         pendingDialogs.values.forEach { runCatching { it.future.cancel(true) } }

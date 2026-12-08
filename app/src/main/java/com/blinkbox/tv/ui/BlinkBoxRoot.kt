@@ -464,6 +464,7 @@ fun BlinkBoxRoot(
                         onRetry = { vm.refreshLive(force = true) },
                         onToggleFavorite = { vm.toggleLiveFavorite(it) },
                         initialChannel = lastLiveChannel,
+                        epgUnavailable = liveRepository.isEpgBlocked(),
                         onChannelSelected = { lastLiveChannel = it },
                         onOpenConfig = { push(Screen.ConfigManagement) },
                         onBack = { back() },

@@ -41,13 +41,19 @@ class CrashActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val log = CrashHandler.read(application)
+        val crashes = SafeMode.crashCount(application)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF1B1512)) {
                     CrashContent(
                         log = log,
+                        crashCount = crashes,
                         onCopy = { copy(log) },
                         onRestart = { restart() },
+                        onClearConfig = {
+                            SafeMode.clearUserData(application)
+                            restart()
+                        },
                         onExit = { finishAffinity() },
                     )
                 }
@@ -58,8 +64,10 @@ class CrashActivity : ComponentActivity() {
     @Composable
     private fun CrashContent(
         log: String,
+        crashCount: Int,
         onCopy: () -> Unit,
         onRestart: () -> Unit,
+        onClearConfig: () -> Unit,
         onExit: () -> Unit,
     ) {
         Column(Modifier.fillMaxSize().padding(20.dp)) {
@@ -86,9 +94,21 @@ class CrashActivity : ComponentActivity() {
                 )
             }
             Spacer(Modifier.height(14.dp))
+            if (crashCount >= 2) {
+                Text(
+                    text = "已连续崩溃 $crashCount 次，可能是配置或动态源导致。\n可清除配置与 JAR 缓存后重启。",
+                    color = Color(0xFFFFB74D),
+                    fontSize = 12.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = onCopy) { Text("复制日志") }
                 Button(onClick = onRestart) { Text("重启应用") }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = onClearConfig) { Text("清除配置并重启") }
                 OutlinedButton(onClick = onExit) { Text("退出") }
             }
         }

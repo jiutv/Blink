@@ -73,6 +73,8 @@ class BlinkBoxApp : Application(), ImageLoaderFactory {
         super.onCreate()
         instance = this
         com.blinkbox.tv.crash.CrashHandler.install(this)
+        // 连续崩溃 3 次：清空配置与动态源后再启动，避免坏配置导致永久起不来
+        com.blinkbox.tv.crash.SafeMode.recoverIfNeeded(this)
         com.blinkbox.tv.spider.js.AppContextHolder.init(this)
         // JAR 兼容层（Path/Asset/Util.getIp 等）需要全局 Context
         com.github.catvod.Runtime.set(this)

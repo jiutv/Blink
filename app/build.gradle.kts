@@ -72,6 +72,10 @@ android {
         compose = true
     }
 
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -129,6 +133,8 @@ dependencies {
     // FongMi catvod 网络层的 Auth/Interceptor 依赖 Guava 的 HttpHeaders
     implementation("com.google.guava:guava:33.8.0-android")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+
+    testImplementation("junit:junit:4.13.2")
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

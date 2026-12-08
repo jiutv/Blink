@@ -31,6 +31,8 @@ object CrashHandler {
                 // 解析进程崩溃不打扰用户，交给系统默认处理
                 previous?.uncaughtException(thread, error)
             } else {
+                runCatching { SafeMode.recordCrash(app) }
+                    .onFailure { Log.e(TAG, "记录崩溃次数失败", it) }
                 runCatching {
                     app.startActivity(
                         Intent(app, CrashActivity::class.java).addFlags(

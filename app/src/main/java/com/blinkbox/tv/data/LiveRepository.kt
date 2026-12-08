@@ -30,6 +30,9 @@ class LiveRepository(
     @Volatile
     private var epgBlockedUntil = 0L
 
+    /** 节目单源连续失败后的熔断状态：UI 用它提示「节目单暂不可用」。 */
+    fun isEpgBlocked(): Boolean = System.currentTimeMillis() < epgBlockedUntil
+
     suspend fun load(groups: List<LiveGroup>): Result<LiveBundle> {
         if (groups.isEmpty()) return Result.success(LiveBundle())
         val loaded = mutableListOf<LiveGroup>()

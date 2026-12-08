@@ -1,14 +1,17 @@
 package com.blinkbox.tv
 
-import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import com.blinkbox.tv.crash.SafeMode
 import com.blinkbox.tv.data.WebParse
 import com.blinkbox.tv.spider.SpiderClient
 import com.blinkbox.tv.ui.BlinkBoxRoot
@@ -23,12 +26,16 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        // 常驻 :spider 进程：本地代理服务（JS getProxy）要在播放期间持续可用
-        runCatching {
-            startService(Intent(this, com.blinkbox.tv.spider.SpiderService::class.java))
-        }.onFailure {
-            android.util.Log.w("BlinkBox", "启动 Spider 服务失败：${it.message}")
+        // :spider 不再常驻启动：SpiderClient 首次绑定（配置/搜索/播放）时会自动拉起，
+        // 服务本身改成 START_NOT_STICKY，退出任务即停。
+        if (SafeMode.consumeRecovered()) {
+            Toast.makeText(this, "检测到连续崩溃，已重置配置并启动安全模式", Toast.LENGTH_LONG).show()
         }
+        // 冷启动 8 秒未再崩溃，认为启动成功，清零崩溃计数
+        Handler(Looper.getMainLooper()).postDelayed(
+            { SafeMode.markStartupOk(applicationContext) },
+            8_000L,
+        )
 
         val app = application as BlinkBoxApp
         WebParse.attach(this)
