@@ -1,20 +1,36 @@
 package com.blinkbox.tv.ui.components
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,8 +40,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -178,6 +199,379 @@ fun BlinkChip(
                     maxLines = 1,
                 )
             }
+        }
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+//  全局统一开关 / 单选 / 复选 —— 棕底色白对勾开 / 浅灰底灰叉关
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * 全局统一开关（Switch）：
+ * - 开启：棕底色 + 白色对勾
+ * - 关闭：浅灰底色 + 灰色叉号
+ * - 单行布局：左侧主标题 + 可选小字说明，最右侧放开关本体
+ */
+@Composable
+fun BlinkSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val colors = BlinkTheme.colors
+    val accent = LocalAccent.current
+    // 轨道尺寸：宽 44dp × 高 26dp，圆角 13dp
+    val trackWidth = 44.dp
+    val trackHeight = 26.dp
+    val thumbSize = 22.dp
+    val density = LocalDensity.current
+
+    Box(
+        modifier = modifier
+            .size(trackWidth, trackHeight)
+            .clip(CircleShape)
+            .background(
+                color = if (checked) {
+                    colors.switchOn
+                } else {
+                    colors.switchOff
+                }.let { if (!enabled) it.copy(alpha = it.alpha * 0.55f) else it },
+            )
+            .border(
+                width = 1.dp,
+                color = if (checked) {
+                    colors.switchOn
+                } else {
+                    colors.line.copy(alpha = 0.08f)
+                }.let { if (!enabled) it.copy(alpha = it.alpha * 0.55f) else it },
+                shape = CircleShape,
+            )
+            .clickable(
+                enabled = enabled,
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+                onClick = { onCheckedChange(!checked) },
+            ),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(thumbSize)
+                    .graphicsLayer {
+                        translationX = if (checked) {
+                            with(density) { (trackWidth - thumbSize - 4.dp).toPx() }
+                        } else 0f
+                    }
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .border(
+                        width = 1.dp,
+                        color = if (checked) colors.switchOn.copy(alpha = 0.3f) else Color.Transparent,
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (checked) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = colors.switchOn,
+                        modifier = Modifier.size(14.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = null,
+                        tint = colors.muted.copy(alpha = 0.55f),
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 开关 + 左侧文字说明 的标准单行布局。
+ * 主标题 + 可选小字副说明 + 右侧 BlinkSwitch。
+ */
+@Composable
+fun BlinkSwitchRow(
+    checked: Boolean,
+    title: String,
+    subtitle: String? = null,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = BlinkTheme.colors.text.let { if (!enabled) it.copy(alpha = 0.5f) else it },
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = BlinkTheme.colors.muted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+        BlinkSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+        )
+    }
+}
+
+// ── 单选（Radio Button） ──────────────────────────────────────
+@Composable
+fun BlinkRadio(
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    label: String? = null,
+) {
+    val colors = BlinkTheme.colors
+    Row(
+        modifier = modifier.clickable(
+            enabled = enabled,
+            onClick = onClick,
+            indication = null,
+            interactionSource = remember { MutableInteractionSource() },
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Canvas(modifier = Modifier.size(20.dp)) {
+            val strokeWidth = 1.5.dp.toPx()
+            val radius = 8.dp.toPx()
+            val center = Offset(size.width / 2, size.height / 2)
+            val outerColor = if (selected) colors.switchOn else colors.muted.copy(alpha = 0.6f)
+            drawCircle(
+                color = outerColor.copy(alpha = if (enabled) 1f else 0.5f),
+                radius = radius,
+                center = center,
+                style = Stroke(width = strokeWidth),
+            )
+            if (selected) {
+                drawCircle(
+                    color = colors.switchOn.let { if (enabled) it else it.copy(alpha = 0.5f) },
+                    radius = 4.5.dp.toPx(),
+                    center = center,
+                )
+            }
+        }
+        if (!label.isNullOrBlank()) {
+            Text(
+                text = label,
+                color = colors.text.let { if (!enabled) it.copy(alpha = 0.5f) else it },
+                fontSize = 13.sp,
+            )
+        }
+    }
+}
+
+// ── 复选（Checkbox） ──────────────────────────────────────
+@Composable
+fun BlinkCheckbox(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    label: String? = null,
+) {
+    val colors = BlinkTheme.colors
+    Row(
+        modifier = modifier.clickable(
+            enabled = enabled,
+            onClick = { onCheckedChange(!checked) },
+            indication = null,
+            interactionSource = remember { MutableInteractionSource() },
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(
+                    if (checked) colors.switchOn else Color.Transparent,
+                )
+                .border(
+                    width = 1.5.dp,
+                    color = if (checked) colors.switchOn else colors.muted.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(4.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+        if (!label.isNullOrBlank()) {
+            Text(
+                text = label,
+                color = colors.text.let { if (!enabled) it.copy(alpha = 0.5f) else it },
+                fontSize = 13.sp,
+            )
+        }
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+//  全局统一加载 / 空状态 / 错误状态 —— 暖棕环形 + 图标 + 文案
+// ═══════════════════════════════════════════════════════════════════════
+
+/** 暖棕环形加载动画，统一全局 loading。 */
+@Composable
+fun BlinkLoading(
+    modifier: Modifier = Modifier,
+    label: String? = null,
+) {
+    val colors = BlinkTheme.colors
+    val accent = LocalAccent.current
+    val infiniteTransition = rememberInfiniteTransition(label = "blinkLoading")
+    val rotation by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "blinkLoadingRot",
+    )
+    Column(
+        modifier = modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Canvas(
+            modifier = Modifier.size(36.dp),
+        ) {
+            val stroke = 3.dp.toPx()
+            val radius = (size.minDimension - stroke) / 2
+            val center = Offset(size.width / 2, size.height / 2)
+            drawCircle(
+                color = colors.line.copy(alpha = 0.1f),
+                radius = radius,
+                center = center,
+                style = Stroke(width = stroke),
+            )
+            // 只画四分之一圆弧，制造旋转感
+            val sweep = 270f
+            drawArc(
+                color = accent.primary,
+                startAngle = rotation,
+                sweepAngle = sweep,
+                useCenter = false,
+                topLeft = Offset(stroke / 2, stroke / 2),
+                size = Size(
+                    size.width - stroke,
+                    size.height - stroke,
+                ),
+                style = Stroke(width = stroke, cap = Stroke.Companion.Round),
+            )
+        }
+        if (!label.isNullOrBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = label,
+                color = colors.muted,
+                fontSize = 12.sp,
+            )
+        }
+    }
+}
+
+/** 全局统一空状态：图标 + 文案 + 可选重试按钮。 */
+@Composable
+fun BlinkEmptyState(
+    message: String,
+    modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null,
+    retryLabel: String = "重试",
+) {
+    val colors = BlinkTheme.colors
+    Column(
+        modifier = modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.SearchOff,
+            contentDescription = null,
+            tint = colors.muted.copy(alpha = 0.5f),
+            modifier = Modifier.size(48.dp),
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = message,
+            color = colors.muted,
+            fontSize = 13.sp,
+        )
+        if (onRetry != null) {
+            Spacer(Modifier.height(16.dp))
+            BlinkButton(text = retryLabel, onClick = onRetry, style = BlinkButtonStyle.Ghost)
+        }
+    }
+}
+
+/** 全局统一错误状态：图标 + 文案 + 可选重试按钮。 */
+@Composable
+fun BlinkErrorState(
+    message: String,
+    modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null,
+    retryLabel: String = "重试",
+) {
+    val colors = BlinkTheme.colors
+    Column(
+        modifier = modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.ErrorOutline,
+            contentDescription = null,
+            tint = colors.muted.copy(alpha = 0.5f),
+            modifier = Modifier.size(48.dp),
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = message,
+            color = colors.muted,
+            fontSize = 13.sp,
+        )
+        if (onRetry != null) {
+            Spacer(Modifier.height(16.dp))
+            BlinkButton(text = retryLabel, onClick = onRetry, style = BlinkButtonStyle.Primary)
         }
     }
 }

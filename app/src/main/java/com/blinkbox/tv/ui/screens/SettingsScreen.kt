@@ -85,6 +85,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blinkbox.tv.ui.UiState
 import com.blinkbox.tv.ui.components.BlinkChip
+import com.blinkbox.tv.ui.components.BlinkSwitch
+import com.blinkbox.tv.ui.components.BlinkSwitchRow
 import com.blinkbox.tv.ui.theme.AccentPalettes
 import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.theme.Harmony
@@ -194,11 +196,11 @@ fun SettingsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(BlinkTheme.colors.card)
-                .border(1.dp, BlinkTheme.colors.line.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+                .border(1.dp, BlinkTheme.colors.line.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
                 .clickable { onOpenConfigManagement() }
-                .padding(16.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -335,10 +337,12 @@ fun SettingsScreen(
                 "已关闭，失败时仅提示重试"
             },
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ChoiceChip("开启", state.settings.autoSwitchSource) { onAutoSwitchSource(true) }
-                ChoiceChip("关闭", !state.settings.autoSwitchSource) { onAutoSwitchSource(false) }
-            }
+            BlinkSwitchRow(
+                checked = state.settings.autoSwitchSource,
+                title = "自动换源",
+                subtitle = "播放失败时自动切换线路和片源",
+                onCheckedChange = { onAutoSwitchSource(it) },
+            )
         }
 
         Spacer(Modifier.height(20.dp))
@@ -544,10 +548,12 @@ fun SettingsScreen(
             title = "动态氛围",
             subtitle = if (state.settings.ambientMotion) "已开启" else "已关闭",
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ChoiceChip("开启", state.settings.ambientMotion) { onMotion(true) }
-                ChoiceChip("关闭", !state.settings.ambientMotion) { onMotion(false) }
-            }
+            BlinkSwitchRow(
+                checked = state.settings.ambientMotion,
+                title = "动态氛围",
+                subtitle = "顶部用户卡片根据片源色调变换色彩",
+                onCheckedChange = { onMotion(it) },
+            )
         }
 
         Spacer(Modifier.height(8.dp))
@@ -563,10 +569,12 @@ fun SettingsScreen(
                 "已关闭，按原始播放列表播放"
             },
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ChoiceChip("开启", state.settings.filterAds) { onFilterAds(true) }
-                ChoiceChip("关闭", !state.settings.filterAds) { onFilterAds(false) }
-            }
+            BlinkSwitchRow(
+                checked = state.settings.filterAds,
+                title = "过滤广告",
+                subtitle = "自动清理 m3u8 中的广告分片",
+                onCheckedChange = { onFilterAds(it) },
+            )
         }
 
         Spacer(Modifier.height(16.dp))

@@ -3165,7 +3165,7 @@ private fun PlayerControlBar(
                             .align(Alignment.CenterStart)
                             .fillMaxWidth()
                             .height(trackHeight)
-                            .background(Color.White.copy(alpha = 0.28f), RoundedCornerShape(2.dp)),
+                            .background(Color.White.copy(alpha = 0.24f), RoundedCornerShape(4.dp)),
                     )
                     if (bufferedFraction > 0f) {
                         Box(
@@ -3173,7 +3173,7 @@ private fun PlayerControlBar(
                                 .align(Alignment.CenterStart)
                                 .fillMaxWidth(bufferedFraction)
                                 .height(trackHeight)
-                                .background(Color.White.copy(alpha = 0.45f), RoundedCornerShape(2.dp)),
+                                .background(Color.White.copy(alpha = 0.35f), RoundedCornerShape(4.dp)),
                         )
                     }
                     Box(
@@ -3181,7 +3181,7 @@ private fun PlayerControlBar(
                             .align(Alignment.CenterStart)
                             .fillMaxWidth(shown)
                             .height(trackHeight)
-                            .background(accent, RoundedCornerShape(2.dp)),
+                            .background(accent, RoundedCornerShape(4.dp)),
                     )
                     Box(
                         Modifier
@@ -3381,7 +3381,7 @@ private fun FullscreenControlBar(
                             .align(Alignment.CenterStart)
                             .fillMaxWidth()
                             .height(trackHeight)
-                            .background(Color.White.copy(alpha = 0.24f), RoundedCornerShape(2.dp)),
+                            .background(Color.White.copy(alpha = 0.24f), RoundedCornerShape(4.dp)),
                     )
                     if (bufferedFraction > 0f) {
                         Box(
@@ -3389,7 +3389,7 @@ private fun FullscreenControlBar(
                                 .align(Alignment.CenterStart)
                                 .fillMaxWidth(bufferedFraction)
                                 .height(trackHeight)
-                                .background(Color.White.copy(alpha = 0.38f), RoundedCornerShape(2.dp)),
+                                .background(Color.White.copy(alpha = 0.35f), RoundedCornerShape(4.dp)),
                         )
                     }
                     Box(
@@ -3397,7 +3397,7 @@ private fun FullscreenControlBar(
                             .align(Alignment.CenterStart)
                             .fillMaxWidth(shown)
                             .height(trackHeight)
-                            .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(2.dp)),
+                            .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(4.dp)),
                     )
                     Box(
                         Modifier
@@ -3437,7 +3437,7 @@ private fun FullscreenControlBar(
                     Modifier
                         .fillMaxWidth()
                         .height(3.dp)
-                        .background(Color.White.copy(alpha = 0.24f), RoundedCornerShape(2.dp)),
+                        .background(Color.White.copy(alpha = 0.24f), RoundedCornerShape(4.dp)),
                 )
             }
 

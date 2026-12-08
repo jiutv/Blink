@@ -43,8 +43,6 @@ import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import com.blinkbox.tv.model.ConfigLine
 import com.blinkbox.tv.model.ConfigSource
 import com.blinkbox.tv.model.LiveGroup
+import com.blinkbox.tv.ui.components.BlinkSwitch
 import com.blinkbox.tv.ui.theme.BlinkTheme
 
 private enum class SourceTab(val label: String, val type: String) {
@@ -456,7 +455,7 @@ private fun ConfiguredLiveRow(
         }
         Text("配置", color = colors.muted, fontSize = 10.sp)
         Spacer(Modifier.width(8.dp))
-        Switch(
+        BlinkSwitch(
             checked = enabled,
             onCheckedChange = { onToggle() },
         )
@@ -635,15 +634,9 @@ private fun SourceEditDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("启用", color = colors.text, fontSize = 14.sp)
-                    Switch(
+                    BlinkSwitch(
                         checked = enabled,
                         onCheckedChange = { enabled = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = colors.switchOn,
-                            uncheckedThumbColor = Color.White,
-                            uncheckedTrackColor = colors.switchOff,
-                        ),
                     )
                 }
             }

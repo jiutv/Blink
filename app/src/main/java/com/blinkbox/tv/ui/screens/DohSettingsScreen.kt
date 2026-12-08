@@ -18,8 +18,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -29,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.blinkbox.tv.ui.components.BlinkSwitch
 import com.blinkbox.tv.ui.theme.BlinkTheme
 
 /** DoH 配置页：保留原有开关与解析逻辑，只把入口从设置页移到独立页面。 */
@@ -112,15 +111,9 @@ fun DohSettingsScreen(
                         fontSize = 11.sp,
                     )
                 }
-                Switch(
+                BlinkSwitch(
                     checked = enabled,
                     onCheckedChange = onDoh,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = colors.switchOn,
-                        uncheckedThumbColor = Color.White,
-                        uncheckedTrackColor = colors.switchOff,
-                    ),
                 )
             }
 
