@@ -688,12 +688,15 @@ fun PlayerScreen(
 
     // ── 自动隐藏控制栏（横屏/竖屏通用，3s 无操作且播放中才隐藏） ──
     LaunchedEffect(controlsVisible, settingsOpen, episodesOpen, sourcesOpen, screenLocked, fullscreen, playIsPlaying) {
-        if (settingsOpen || episodesOpen || sourcesOpen || screenLocked) { controlsVisible = true; return@LaunchedEffect }
-        if (!playIsPlaying) { controlsVisible = true; return@LaunchedEffect }
+        // 仅在横屏全屏锁定后才走「极简锁定」：控制层照常 3 秒自动隐藏，只留解锁按钮
+        val lockedLandscape = screenLocked && fullscreen && !isPortraitVideo
+        if (settingsOpen || episodesOpen || sourcesOpen) { controlsVisible = true; return@LaunchedEffect }
+        if ((screenLocked || !playIsPlaying) && !lockedLandscape) { controlsVisible = true; return@LaunchedEffect }
         if (!controlsVisible) return@LaunchedEffect
         while (controlsVisible) {
             delay(250)
-            if (!playIsPlaying || settingsOpen || episodesOpen || sourcesOpen || screenLocked) return@LaunchedEffect
+            if (settingsOpen || episodesOpen || sourcesOpen) return@LaunchedEffect
+            if ((screenLocked || !playIsPlaying) && !lockedLandscape) return@LaunchedEffect
             if (System.currentTimeMillis() - lastInteractionAt >= 3000) {
                 controlsVisible = false
             }
@@ -1424,6 +1427,32 @@ fun PlayerScreen(
 
     val waitingDetail = detail == null && pageError == null && !isLive
 
+    // 画面锁定期间固定当前屏幕方向，解锁后恢复
+    var lockOrientationApplied by remember { mutableStateOf(false) }
+    LaunchedEffect(screenLocked) {
+        val act = activity ?: return@LaunchedEffect
+        if (screenLocked) {
+            if (!lockOrientationApplied) {
+                val landscape =
+                    act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                act.requestedOrientation = if (landscape) {
+                    ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+                }
+                lockOrientationApplied = true
+            }
+        } else if (lockOrientationApplied) {
+            lockOrientationApplied = false
+            act.requestedOrientation = when {
+                fullscreen && !isPortraitVideo -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                fullscreen -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                isPhoneLike -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
+
     CompositionLocalProvider(LocalPlayerSkin provides playerSkin) {
     BoxWithConstraints(Modifier.fillMaxSize().background(playerSkin.bg)) {
         // 竖屏视频按实际比例（9:16 等）展示，横屏视频仍用 16:9
@@ -1490,8 +1519,22 @@ fun PlayerScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
 
+                // 锁定态：透明点击层，单击唤出解锁按钮，双击不响应（不压暗画面）
+                if (screenLocked) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                detectTapGestures(onDoubleTap = {}) {
+                                    touchControls()
+                                    controlsVisible = !controlsVisible
+                                }
+                            },
+                    )
+                }
+
                 AnimatedVisibility(
-                    visible = controlsVisible || screenLocked,
+                    visible = controlsVisible && !screenLocked,
                     enter = slideInVertically(tween(120)) { -it } + fadeIn(tween(120)),
                     exit = slideOutVertically(tween(120)) { -it } + fadeOut(tween(120)),
                     modifier = Modifier.align(Alignment.TopStart),
@@ -1529,7 +1572,7 @@ fun PlayerScreen(
                 }
 
                 AnimatedVisibility(
-                    visible = controlsVisible,
+                    visible = controlsVisible && !screenLocked,
                     enter = fadeIn(tween(180)),
                     exit = fadeOut(tween(180)),
                     modifier = Modifier
@@ -1594,7 +1637,7 @@ fun PlayerScreen(
 
                 // 自定义底部控制栏（淡入淡出）
                 AnimatedVisibility(
-                    visible = controlsVisible,
+                    visible = controlsVisible && !screenLocked,
                     enter = slideInVertically(tween(120)) { it } + fadeIn(tween(120)),
                     exit = slideOutVertically(tween(120)) { it } + fadeOut(tween(120)),
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -1655,11 +1698,6 @@ fun PlayerScreen(
                         onOpenSettings = { markInteractive(); settingsOpen = true },
                         showWhenLocked = !screenLocked,
                     )
-                }
-
-                // 画面锁定：横屏时防误触
-                if (screenLocked) {
-                    ScreenLockOverlay { screenLocked = false }
                 }
             }
         }
@@ -3503,45 +3541,6 @@ private fun FullscreenControlBar(
                     onClick = onOpenSettings,
                 )
             }
-        }
-    }
-}
-
-/** 画面锁定遮罩：全屏半透明 + 🔒 图标 + 双击/点按解锁。 */
-@Composable
-private fun ScreenLockOverlay(onUnlock: () -> Unit) {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.35f))
-            .clickable { onUnlock() }
-            .pointerInput(Unit) {
-                detectTapGestures(onDoubleTap = { onUnlock() })
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier
-                    .size(72.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.18f))
-                    .border(2.dp, Color.White.copy(alpha = 0.5f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = "已锁定",
-                    tint = Color.White,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "画面已锁定 · 点击或双击解锁",
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 12.sp,
-            )
         }
     }
 }
