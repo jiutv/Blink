@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
@@ -104,7 +105,7 @@ fun SettingsScreen(
     onCustomHarmony: (String) -> Unit,
     onGlass: (Float) -> Unit,
     onMotion: (Boolean) -> Unit,
-    onDoh: (Boolean) -> Unit,
+    onOpenDoh: () -> Unit,
     onFilterAds: (Boolean) -> Unit,
     onPlayerKernel: (String) -> Unit,
     onDecodeStrategy: (String) -> Unit,
@@ -219,25 +220,14 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("DoH 加密解析", color = BlinkTheme.colors.text, fontSize = 12.sp)
-                Text(
-                    text = "使用配置中的 doh 服务器解析域名",
-                    color = BlinkTheme.colors.muted,
-                    fontSize = 10.sp,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-            ChoiceChip(
-                text = if (state.settings.dohEnabled) "已开启" else "已关闭",
-                selected = state.settings.dohEnabled,
-                onClick = { onDoh(!state.settings.dohEnabled) },
-            )
-        }
+        SettingNavCard(
+            icon = Icons.Rounded.Security,
+            iconTint = Color(0xFFA78BFA),
+            title = "DoH 加密解析",
+            subtitle = "使用配置中的 doh 服务器解析域名",
+            status = if (state.settings.dohEnabled) "已开启" else "已关闭",
+            onClick = onOpenDoh,
+        )
 
         Spacer(Modifier.height(8.dp))
 
@@ -744,6 +734,83 @@ private fun SettingCardExpandable(
             Spacer(Modifier.height(12.dp))
             content()
         }
+    }
+}
+
+// ── 可点击进入子页面的设置卡片（与展开卡片同一套视觉） ──────────────
+@Composable
+private fun SettingNavCard(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    status: String,
+    onClick: () -> Unit,
+) {
+    val accent = LocalAccent.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.985f else 1f,
+        animationSpec = tween(140), label = "nav",
+    )
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .scale(scale)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (pressed) BlinkTheme.colors.deep else BlinkTheme.colors.card)
+            .border(
+                1.dp,
+                if (pressed) accent.primary.copy(alpha = 0.45f) else BlinkTheme.colors.line.copy(alpha = 0.08f),
+                RoundedCornerShape(16.dp),
+            )
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(iconTint.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = BlinkTheme.colors.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = subtitle,
+                color = BlinkTheme.colors.muted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = status,
+            color = if (pressed) accent.primary else BlinkTheme.colors.muted,
+            fontSize = 11.sp,
+        )
+        Icon(
+            imageVector = Icons.Rounded.ArrowForwardIos,
+            contentDescription = "进入",
+            tint = if (pressed) accent.primary else BlinkTheme.colors.muted,
+            modifier = Modifier.size(11.dp),
+        )
     }
 }
 
