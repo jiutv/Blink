@@ -85,8 +85,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blinkbox.tv.ui.UiState
 import com.blinkbox.tv.ui.components.BlinkChip
-import com.blinkbox.tv.ui.components.BlinkSwitch
-import com.blinkbox.tv.ui.components.BlinkSwitchRow
+import com.blinkbox.tv.ui.components.SettingSwitchCard
 import com.blinkbox.tv.ui.theme.AccentPalettes
 import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.theme.Harmony
@@ -107,7 +106,7 @@ fun SettingsScreen(
     onCustomHarmony: (String) -> Unit,
     onGlass: (Float) -> Unit,
     onMotion: (Boolean) -> Unit,
-    onOpenDoh: () -> Unit,
+    onDoh: (Boolean) -> Unit,
     onFilterAds: (Boolean) -> Unit,
     onPlayerKernel: (String) -> Unit,
     onDecodeStrategy: (String) -> Unit,
@@ -222,13 +221,17 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(12.dp))
-        SettingNavCard(
+        SettingSwitchCard(
             icon = Icons.Rounded.Security,
             iconTint = Color(0xFFA78BFA),
             title = "DoH 加密解析",
-            subtitle = "使用配置中的 doh 服务器解析域名",
-            status = if (state.settings.dohEnabled) "已开启" else "已关闭",
-            onClick = onOpenDoh,
+            subtitle = if (state.settings.dohEnabled) {
+                "使用配置中的 doh 服务器解析域名，避免 DNS 污染"
+            } else {
+                "已关闭，使用系统默认 DNS"
+            },
+            checked = state.settings.dohEnabled,
+            onCheckedChange = onDoh,
         )
 
         Spacer(Modifier.height(8.dp))
@@ -327,7 +330,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(8.dp))
 
         // ── 自动换源 ──────────────────────────────────────
-        SettingCardExpandable(
+        SettingSwitchCard(
             icon = Icons.Rounded.SwapHoriz,
             iconTint = Color(0xFFF472B6),
             title = "自动换源",
@@ -336,14 +339,9 @@ fun SettingsScreen(
             } else {
                 "已关闭，失败时仅提示重试"
             },
-        ) {
-            BlinkSwitchRow(
-                checked = state.settings.autoSwitchSource,
-                title = "自动换源",
-                subtitle = "播放失败时自动切换线路和片源",
-                onCheckedChange = { onAutoSwitchSource(it) },
-            )
-        }
+            checked = state.settings.autoSwitchSource,
+            onCheckedChange = onAutoSwitchSource,
+        )
 
         Spacer(Modifier.height(20.dp))
 
@@ -542,24 +540,23 @@ fun SettingsScreen(
         Spacer(Modifier.height(8.dp))
 
         // ── 动态氛围 ──────────────────────────────────────
-        SettingCardExpandable(
+        SettingSwitchCard(
             icon = Icons.Rounded.AutoAwesome,
             iconTint = Color(0xFFFB923C),
             title = "动态氛围",
-            subtitle = if (state.settings.ambientMotion) "已开启" else "已关闭",
-        ) {
-            BlinkSwitchRow(
-                checked = state.settings.ambientMotion,
-                title = "动态氛围",
-                subtitle = "顶部用户卡片根据片源色调变换色彩",
-                onCheckedChange = { onMotion(it) },
-            )
-        }
+            subtitle = if (state.settings.ambientMotion) {
+                "顶部用户卡片根据片源色调变换色彩"
+            } else {
+                "已关闭，保持固定配色"
+            },
+            checked = state.settings.ambientMotion,
+            onCheckedChange = onMotion,
+        )
 
         Spacer(Modifier.height(8.dp))
 
         // ── 过滤广告 ──────────────────────────────────────
-        SettingCardExpandable(
+        SettingSwitchCard(
             icon = Icons.Rounded.Block,
             iconTint = Color(0xFF38BDF8),
             title = "过滤广告",
@@ -568,14 +565,9 @@ fun SettingsScreen(
             } else {
                 "已关闭，按原始播放列表播放"
             },
-        ) {
-            BlinkSwitchRow(
-                checked = state.settings.filterAds,
-                title = "过滤广告",
-                subtitle = "自动清理 m3u8 中的广告分片",
-                onCheckedChange = { onFilterAds(it) },
-            )
-        }
+            checked = state.settings.filterAds,
+            onCheckedChange = onFilterAds,
+        )
 
         Spacer(Modifier.height(16.dp))
 
