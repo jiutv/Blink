@@ -47,6 +47,7 @@ class AppRepository(context: Context) {
         val dohEnabled = intPreferencesKey("doh_enabled")
         val filterAds = booleanPreferencesKey("filter_ads")
         val playerKernel = stringPreferencesKey("player_kernel")
+        val decodeStrategy = stringPreferencesKey("decode_strategy")
         val playerTheme = stringPreferencesKey("player_theme")
         val favorites = stringPreferencesKey("favorites")
         val history = stringPreferencesKey("history")
@@ -71,6 +72,8 @@ class AppRepository(context: Context) {
             )
             else -> emptyList()
         }
+        // 旧版本把内核和解码策略混在 playerKernel 一个字段里，这里做一次性读时迁移
+        val kernel = migrateKernel(prefs[Keys.playerKernel])
         AppSettings(
             configUrl = prefs[Keys.configUrl].orEmpty(),
             configLine = prefs[Keys.configLine].orEmpty(),
@@ -85,7 +88,8 @@ class AppRepository(context: Context) {
             ambientMotion = (prefs[Keys.ambientMotion] ?: 1) == 1,
             dohEnabled = (prefs[Keys.dohEnabled] ?: 0) == 1,
             filterAds = prefs[Keys.filterAds] ?: true,
-            playerKernel = prefs[Keys.playerKernel] ?: "EXO_AUTO",
+            playerKernel = kernel.kernel,
+            decodeStrategy = prefs[Keys.decodeStrategy] ?: kernel.strategy,
             playerTheme = prefs[Keys.playerTheme] ?: "LIGHT",
         )
     }
@@ -174,6 +178,7 @@ class AppRepository(context: Context) {
             prefs[Keys.dohEnabled] = if (next.dohEnabled) 1 else 0
             prefs[Keys.filterAds] = next.filterAds
             prefs[Keys.playerKernel] = next.playerKernel
+            prefs[Keys.decodeStrategy] = next.decodeStrategy
             prefs[Keys.playerTheme] = next.playerTheme
         }
     }
@@ -403,5 +408,18 @@ class AppRepository(context: Context) {
     private fun <T> decode(raw: String?, serializer: kotlinx.serialization.KSerializer<T>): T? {
         if (raw.isNullOrBlank()) return null
         return runCatching { json.decodeFromString(serializer, raw) }.getOrNull()
+    }
+
+    private data class KernelMigration(val kernel: String, val strategy: String)
+
+    /** 兼容旧版混合字段：旧值同时包含内核和解码策略，拆分后保留原有播放行为。 */
+    private fun migrateKernel(raw: String?): KernelMigration = when (raw) {
+        "EXO_HARDWARE" -> KernelMigration("EXO_DEFAULT", "HARDWARE")
+        // 旧版纯软解带 ffmpeg 兜底，保留 FFmpeg 内核
+        "EXO_SOFTWARE" -> KernelMigration("EXO_FFMPEG", "SOFTWARE")
+        "EXO_DEFAULT" -> KernelMigration("EXO_DEFAULT", "AUTO")
+        "MEDIA_PLAYER" -> KernelMigration("MEDIA_PLAYER", "AUTO")
+        // EXO_AUTO / EXO_FFMPEG / 未设置：Media3 + FFmpeg，自动硬解优先
+        else -> KernelMigration("EXO_FFMPEG", "AUTO")
     }
 }

@@ -55,6 +55,8 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -105,6 +107,7 @@ fun SettingsScreen(
     onDoh: (Boolean) -> Unit,
     onFilterAds: (Boolean) -> Unit,
     onPlayerKernel: (String) -> Unit,
+    onDecodeStrategy: (String) -> Unit,
     onPlayerTheme: (String) -> Unit,
     onAutoSwitchSource: (Boolean) -> Unit,
     diagnostics: List<String>,
@@ -291,109 +294,43 @@ fun SettingsScreen(
 
         val kernelOptions = remember {
             listOf(
-                "EXO_AUTO" to "自动（硬解优先，失败自动切软解）",
-                "EXO_FFMPEG" to "Media3 + FFmpeg（格式最全）",
-                "EXO_DEFAULT" to "Media3 · 硬解优先",
-                "EXO_HARDWARE" to "Media3 · 纯硬解",
-                "EXO_SOFTWARE" to "Media3 · 纯软解",
+                "EXO_FFMPEG" to "Media3 + FFmpeg",
+                "EXO_DEFAULT" to "Media3",
                 "MEDIA_PLAYER" to "系统 MediaPlayer",
             )
         }
-        val currentKernel = state.settings.playerKernel.ifBlank { "EXO_AUTO" }
-        val currentKernelLabel = kernelOptions.firstOrNull { it.first == currentKernel }?.second ?: kernelOptions.first().second
-        var kernelExpanded by remember { mutableStateOf(false) }
-
-        Box {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(BlinkTheme.colors.card)
-                    .border(1.dp, BlinkTheme.colors.line.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
-                    .clickable { kernelExpanded = !kernelExpanded }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayCircle,
-                        contentDescription = null,
-                        tint = Color(0xFF34D399),
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = "播放内核",
-                        color = BlinkTheme.colors.text,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = currentKernelLabel,
-                        color = BlinkTheme.colors.muted,
-                        fontSize = 12.sp,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        imageVector = if (kernelExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = null,
-                        tint = BlinkTheme.colors.muted,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-
-            if (kernelExpanded) {
-                Column(
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 54.dp)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(BlinkTheme.colors.surface)
-                        .border(1.dp, BlinkTheme.colors.line.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
-                        .padding(vertical = 4.dp),
-                ) {
-                    kernelOptions.forEach { (key, label) ->
-                        val selected = key == currentKernel
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onPlayerKernel(key)
-                                    kernelExpanded = false
-                                }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (selected) accent.primary else BlinkTheme.colors.text,
-                                fontSize = 13.sp,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = "已选中",
-                                    tint = accent.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                        if (key != kernelOptions.last().first) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                                    .height(0.5.dp)
-                                    .background(BlinkTheme.colors.line.copy(alpha = 0.08f)),
-                            )
-                        }
-                    }
-                }
-            }
+        val strategyOptions = remember {
+            listOf(
+                "AUTO" to "自动硬解优先",
+                "HARDWARE" to "强制硬解",
+                "SOFTWARE" to "强制软解",
+            )
         }
+        val currentKernel = state.settings.playerKernel.ifBlank { "EXO_FFMPEG" }
+        val currentStrategy = state.settings.decodeStrategy.ifBlank { "AUTO" }
+        val strategyEnabled = currentKernel != "MEDIA_PLAYER"
+
+        PlaybackSettingDropdown(
+            icon = Icons.Rounded.PlayCircle,
+            iconTint = Color(0xFF34D399),
+            title = "播放内核",
+            options = kernelOptions,
+            selectedKey = currentKernel,
+            onSelect = onPlayerKernel,
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        PlaybackSettingDropdown(
+            icon = Icons.Rounded.BlurOn,
+            iconTint = Color(0xFF60A5FA),
+            title = "解码策略",
+            options = strategyOptions,
+            selectedKey = currentStrategy,
+            enabled = strategyEnabled,
+            disabledHint = "系统 MediaPlayer 不支持硬解 / 软解策略",
+            onSelect = onDecodeStrategy,
+        )
 
         Spacer(Modifier.height(8.dp))
 
@@ -861,6 +798,95 @@ private fun InputRow(value: String, placeholder: String, onChange: (String) -> U
                         .background(accent.primary.copy(alpha = 0.16f))
                         .clickable { onChange(clipText) }
                         .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+/** 播放设置里的下拉项：内核 / 解码策略共用同一套卡片与菜单样式。 */
+@Composable
+private fun PlaybackSettingDropdown(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    options: List<Pair<String, String>>,
+    selectedKey: String,
+    enabled: Boolean = true,
+    disabledHint: String? = null,
+    onSelect: (String) -> Unit,
+) {
+    val accent = LocalAccent.current
+    var expanded by remember { mutableStateOf(false) }
+    val selectedLabel = options.firstOrNull { it.first == selectedKey }?.second
+        ?: options.first().second
+
+    Box {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(BlinkTheme.colors.card)
+                .border(1.dp, BlinkTheme.colors.line.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                .clickable(enabled = enabled) { expanded = !expanded }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (enabled) iconTint else iconTint.copy(alpha = 0.35f),
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = title,
+                    color = if (enabled) BlinkTheme.colors.text else BlinkTheme.colors.muted.copy(alpha = 0.6f),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = if (enabled) selectedLabel else "不可用",
+                    color = BlinkTheme.colors.muted,
+                    fontSize = 12.sp,
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = if (expanded && enabled) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = BlinkTheme.colors.muted.copy(alpha = if (enabled) 1f else 0.4f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            if (!enabled && disabledHint != null) {
+                Text(
+                    text = disabledHint,
+                    color = BlinkTheme.colors.muted.copy(alpha = 0.7f),
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(start = 34.dp, top = 6.dp),
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = expanded && enabled,
+            onDismissRequest = { expanded = false },
+            containerColor = BlinkTheme.colors.surface,
+        ) {
+            options.forEach { (key, label) ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = label,
+                            color = if (key == selectedKey) accent.primary else BlinkTheme.colors.text,
+                            fontSize = 13.sp,
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(key)
+                    },
                 )
             }
         }

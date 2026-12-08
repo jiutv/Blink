@@ -347,6 +347,7 @@ fun BlinkBoxRoot(
                     it.siteKey == detailItem.siteKey && it.id == detailItem.id
                 },
                 playerKernel = state.settings.playerKernel,
+                decodeStrategy = state.settings.decodeStrategy,
                 themeMode = state.settings.playerTheme,
                 danmakuTemplate = state.config.danmaku,
                 onBack = { pop() },
@@ -517,6 +518,7 @@ fun BlinkBoxRoot(
                         onDoh = { vm.setDohEnabled(it) },
                         onFilterAds = { vm.setFilterAds(it) },
                         onPlayerKernel = { vm.setPlayerKernel(it) },
+                        onDecodeStrategy = { vm.setDecodeStrategy(it) },
                         onPlayerTheme = { vm.setPlayerTheme(it) },
                         onAutoSwitchSource = { vm.setAutoSwitchSource(it) },
                         diagnostics = diagnostics,

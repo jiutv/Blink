@@ -1063,6 +1063,10 @@ class AppViewModel(
         viewModelScope.launch { repository.updateSettings { it.copy(playerKernel = kernel) } }
     }
 
+    fun setDecodeStrategy(strategy: String) {
+        viewModelScope.launch { repository.updateSettings { it.copy(decodeStrategy = strategy) } }
+    }
+
     fun setPlayerTheme(mode: String) {
         viewModelScope.launch { repository.updateSettings { it.copy(playerTheme = mode) } }
     }
