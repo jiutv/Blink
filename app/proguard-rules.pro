@@ -45,6 +45,19 @@
 -keep class fi.iki.elonen.** { *; }
 -dontwarn fi.iki.elonen.**
 
+# ── 外部 JAR（预编译 dex）按原始类名调用，必须整包 keep ──────────
+# 之前只 keep 了 catvod/okhttp 的 -dontwarn，R8 仍会重命名这些类，
+# 导致 JAR 里 Lokhttp3/Request$Builder;、Lcom/google/gson/JsonObject; 找不到。
+-keep class okhttp3.** { *; }
+-keep class okio.** { *; }
+-keep class com.google.gson.** { *; }
+-keep class com.google.common.** { *; }
+-keep class com.google.zxing.** { *; }
+-keep class androidx.collection.** { *; }
+-keep class org.jsoup.** { *; }
+-keep class kotlin.** { *; }
+-keep class kotlinx.** { *; }
+
 # ── 三方库缺失的可选依赖 ─────────────────────────────────────
 -dontwarn okhttp3.**
 -dontwarn okio.**
