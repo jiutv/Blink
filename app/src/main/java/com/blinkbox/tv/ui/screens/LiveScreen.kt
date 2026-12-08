@@ -257,12 +257,12 @@ fun LiveScreen(
                 }
             }
 
-            if (selected != null) {
+            selected?.let { channel ->
                 LiveControlBar(
-                    channel = selected!!,
+                    channel = channel,
                     program = currentProgram,
-                    favorite = channelKey(selected!!) in favorites,
-                    onToggleFavorite = { onToggleFavorite(selected!!) },
+                    favorite = channelKey(channel) in favorites,
+                    onToggleFavorite = { onToggleFavorite(channel) },
                     onOpenSettings = { settingsOpen = true },
                 )
             }
@@ -348,22 +348,24 @@ fun LiveScreen(
                 }
             }
         }
-        if (settingsOpen && selected != null) {
-            LiveSettingsSheet(
-                channel = selected!!,
-                favorite = channelKey(selected!!) in favorites,
-                scale = videoScale,
-                speed = playbackSpeed,
-                onScale = { videoScale = it },
-                onSpeed = { playbackSpeed = it },
-                onToggleFavorite = { onToggleFavorite(selected!!) },
-                onRefresh = onRetry,
-                onOpenConfig = {
-                    settingsOpen = false
-                    onOpenConfig()
-                },
-                onDismiss = { settingsOpen = false },
-            )
+        if (settingsOpen) {
+            selected?.let { channel ->
+                LiveSettingsSheet(
+                    channel = channel,
+                    favorite = channelKey(channel) in favorites,
+                    scale = videoScale,
+                    speed = playbackSpeed,
+                    onScale = { videoScale = it },
+                    onSpeed = { playbackSpeed = it },
+                    onToggleFavorite = { onToggleFavorite(channel) },
+                    onRefresh = onRetry,
+                    onOpenConfig = {
+                        settingsOpen = false
+                        onOpenConfig()
+                    },
+                    onDismiss = { settingsOpen = false },
+                )
+            }
         }
     }
 }

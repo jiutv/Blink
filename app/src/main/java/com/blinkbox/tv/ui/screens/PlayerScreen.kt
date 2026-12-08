@@ -1249,14 +1249,22 @@ fun PlayerScreen(
     val latestEpisodes by rememberUpdatedState(episodes)
     val latestSkips by rememberUpdatedState(activeSkips)
 
-    // 每 250ms 轮询一次播放状态
+    // 播放中 250ms 轮询；暂停且控制栏隐藏时降到 1s，避免无意义的持续重组。
+    // 只在数值真正变化时写 State；缓冲/网速只在控制栏可见时才更新。
     LaunchedEffect(player) {
         while (true) {
-            playPosition = player.currentPosition.coerceAtLeast(0L).toInt()
-            playDuration = if (player.duration > 0L) player.duration.toInt() else 0
-            playBuffered = player.bufferedPosition.coerceAtLeast(0L).toInt()
-            playIsPlaying = player.isPlaying
-            bitrateEstimate = bandwidthMeter.bitrateEstimate
+            val playing = player.isPlaying
+            val position = player.currentPosition.coerceAtLeast(0L).toInt()
+            if (position != playPosition) playPosition = position
+            val duration = if (player.duration > 0L) player.duration.toInt() else 0
+            if (duration != playDuration) playDuration = duration
+            if (playing != playIsPlaying) playIsPlaying = playing
+            if (controlsVisible) {
+                val buffered = player.bufferedPosition.coerceAtLeast(0L).toInt()
+                if (buffered != playBuffered) playBuffered = buffered
+                val bitrate = bandwidthMeter.bitrateEstimate
+                if (bitrate != bitrateEstimate) bitrateEstimate = bitrate
+            }
             val videoGroup = currentTracks?.groups?.firstOrNull {
                 it.type == C.TRACK_TYPE_VIDEO && it.isSupported
             }
@@ -1328,7 +1336,9 @@ fun PlayerScreen(
                     }
                 }
             }
-            delay(250)
+            // 控制栏可见时 250ms（拖动/进度需要跟手）；隐藏时 1s 足够，
+            // 自动跳过片头片尾/中段广告仍能在一秒内命中。
+            delay(if (controlsVisible) 250L else 1000L)
         }
     }
 

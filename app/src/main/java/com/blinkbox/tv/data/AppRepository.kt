@@ -2,6 +2,8 @@ package com.blinkbox.tv.data
 
 import android.content.Context
 import android.net.Uri
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -49,6 +51,7 @@ class AppRepository(context: Context) {
         val playerKernel = stringPreferencesKey("player_kernel")
         val decodeStrategy = stringPreferencesKey("decode_strategy")
         val playerTheme = stringPreferencesKey("player_theme")
+        val autoSwitchSource = booleanPreferencesKey("auto_switch_source")
         val favorites = stringPreferencesKey("favorites")
         val history = stringPreferencesKey("history")
         val liveFavorites = stringPreferencesKey("live_favorites")
@@ -57,7 +60,9 @@ class AppRepository(context: Context) {
         val configSources = stringPreferencesKey("config_sources")
     }
 
-    val settings: Flow<AppSettings> = store.data.map { prefs ->
+    val settings: Flow<AppSettings> = store.data.map { prefs -> readSettings(prefs) }
+
+    private fun readSettings(prefs: Preferences): AppSettings {
         val rawSources = decode(prefs[Keys.configSources], ListSerializer(ConfigSource.serializer())) ?: emptyList()
         // 向后迁移：如果 configSources 还没有但老 configUrl 存在，把它转成第一个点播源
         val sources = when {
@@ -74,7 +79,7 @@ class AppRepository(context: Context) {
         }
         // 旧版本把内核和解码策略混在 playerKernel 一个字段里，这里做一次性读时迁移
         val kernel = migrateKernel(prefs[Keys.playerKernel])
-        AppSettings(
+        return AppSettings(
             configUrl = prefs[Keys.configUrl].orEmpty(),
             configLine = prefs[Keys.configLine].orEmpty(),
             sources = sources,
@@ -91,6 +96,7 @@ class AppRepository(context: Context) {
             playerKernel = kernel.kernel,
             decodeStrategy = prefs[Keys.decodeStrategy] ?: kernel.strategy,
             playerTheme = prefs[Keys.playerTheme] ?: "LIGHT",
+            autoSwitchSource = prefs[Keys.autoSwitchSource] ?: true,
         )
     }
 
@@ -152,35 +158,40 @@ class AppRepository(context: Context) {
     suspend fun currentSettings(): AppSettings = settings.first()
 
     suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
-        val next = transform(currentSettings())
+        // 读改写放在同一个 DataStore edit 事务里，避免并发更新（如快速连点开关）互相覆盖
         store.edit { prefs ->
-            prefs[Keys.configUrl] = next.configUrl
-            prefs[Keys.configLine] = next.configLine
-            prefs[Keys.configSources] = json.encodeToString(ListSerializer(ConfigSource.serializer()), next.sources)
-            prefs[Keys.wallpaper] = next.wallpaper
-            prefs[Keys.accentIndex] = next.accentIndex
-            prefs[Keys.useCustomAccent] = next.useCustomAccent
-            val customHex = next.customPrimaryHex
-            if (customHex != null) {
-                prefs[Keys.customPrimaryHex] = customHex
-            } else {
-                prefs.remove(Keys.customPrimaryHex)
-            }
-            val secondaryHex = next.customSecondaryHex
-            if (secondaryHex != null) {
-                prefs[Keys.customSecondaryHex] = secondaryHex
-            } else {
-                prefs.remove(Keys.customSecondaryHex)
-            }
-            prefs[Keys.customHarmony] = next.customHarmony
-            prefs[Keys.glassStrength] = next.glassStrength
-            prefs[Keys.ambientMotion] = if (next.ambientMotion) 1 else 0
-            prefs[Keys.dohEnabled] = if (next.dohEnabled) 1 else 0
-            prefs[Keys.filterAds] = next.filterAds
-            prefs[Keys.playerKernel] = next.playerKernel
-            prefs[Keys.decodeStrategy] = next.decodeStrategy
-            prefs[Keys.playerTheme] = next.playerTheme
+            writeSettings(prefs, transform(readSettings(prefs)))
         }
+    }
+
+    private fun writeSettings(prefs: MutablePreferences, next: AppSettings) {
+        prefs[Keys.configUrl] = next.configUrl
+        prefs[Keys.configLine] = next.configLine
+        prefs[Keys.configSources] = json.encodeToString(ListSerializer(ConfigSource.serializer()), next.sources)
+        prefs[Keys.wallpaper] = next.wallpaper
+        prefs[Keys.accentIndex] = next.accentIndex
+        prefs[Keys.useCustomAccent] = next.useCustomAccent
+        val customHex = next.customPrimaryHex
+        if (customHex != null) {
+            prefs[Keys.customPrimaryHex] = customHex
+        } else {
+            prefs.remove(Keys.customPrimaryHex)
+        }
+        val secondaryHex = next.customSecondaryHex
+        if (secondaryHex != null) {
+            prefs[Keys.customSecondaryHex] = secondaryHex
+        } else {
+            prefs.remove(Keys.customSecondaryHex)
+        }
+        prefs[Keys.customHarmony] = next.customHarmony
+        prefs[Keys.glassStrength] = next.glassStrength
+        prefs[Keys.ambientMotion] = if (next.ambientMotion) 1 else 0
+        prefs[Keys.dohEnabled] = if (next.dohEnabled) 1 else 0
+        prefs[Keys.filterAds] = next.filterAds
+        prefs[Keys.playerKernel] = next.playerKernel
+        prefs[Keys.decodeStrategy] = next.decodeStrategy
+        prefs[Keys.playerTheme] = next.playerTheme
+        prefs[Keys.autoSwitchSource] = next.autoSwitchSource
     }
 
     suspend fun updateConfigSources(sources: List<ConfigSource>) {
