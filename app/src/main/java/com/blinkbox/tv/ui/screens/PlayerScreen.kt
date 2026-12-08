@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -1994,6 +1995,8 @@ fun PlayerScreen(
             ) {
                 PlaybackSettingsSheet(
                     visible = settingsOpen,
+                    // 竖屏详情播放页改为底部弹层；横屏全屏保持右侧抽屉
+                    bottomSheet = !fullscreen,
                     accent = accent.primary,
                     speed = speed,
                     autoNext = autoNext,
@@ -3697,6 +3700,8 @@ private fun FocusAction(
 @Composable
 private fun PlaybackSettingsSheet(
     visible: Boolean,
+    // 竖屏详情播放页使用底部弹层；横屏/全屏保持右侧抽屉
+    bottomSheet: Boolean = false,
     accent: Color,
     speed: Float,
     autoNext: Boolean,
@@ -3806,62 +3811,10 @@ private fun PlaybackSettingsSheet(
     val introSkipSelected = skipOptions.indexOf(introSkipSec).coerceAtLeast(0)
     val outroSkipSelected = skipOptions.indexOf(outroSkipSec).coerceAtLeast(0)
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // 和选集面板一致：右侧固定宽度抽屉 + 半透明遮罩
-        val panelWidth = (maxWidth * 0.42f).coerceAtMost(380.dp)
-        // 首次挂载时先放在屏幕外，再滑入；关闭时滑回屏幕外
-        var entered by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { entered = true }
-        val panelOffset by animateDpAsState(
-            targetValue = if (entered && visible) 0.dp else panelWidth,
-            animationSpec = tween(240),
-            label = "settingsPanel",
-        )
-        Row(Modifier.fillMaxSize()) {
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .clickable(
-                        interactionSource = scrimInteraction,
-                        indication = null,
-                        onClick = onDismiss,
-                    ),
-            )
-            Column(
-                Modifier
-                    .fillMaxHeight()
-                    .width(panelWidth)
-                    .offset(x = panelOffset)
-                    .background(skin.overlaySurface)
-                    .clickable(interactionSource = contentInteraction, indication = null) {}
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-            ) {
-                // 标题 + 右上角关闭，与选集面板顶部一致
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "播放设置",
-                        color = skin.text,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    ControlCircularButton(
-                        icon = Icons.Rounded.Close,
-                        contentDesc = "关闭",
-                        onClick = onDismiss,
-                        useSkin = true,
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-
-                // 双 Tab：播放参数 / 画面
-                Row(
+    // 共享内容：双 Tab + 各组设置项（右侧抽屉与底部弹层复用同一份）
+    val settingsContent: @Composable ColumnScope.() -> Unit = {
+        // 双 Tab：播放参数 / 画面
+        Row(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
@@ -4089,6 +4042,119 @@ private fun PlaybackSettingsSheet(
                 }
             }
             Spacer(Modifier.height(8.dp))
+                }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // 横屏/全屏：和选集面板一致的右侧固定宽度抽屉
+        val panelWidth = (maxWidth * 0.42f).coerceAtMost(380.dp)
+        // 首次挂载时先放在屏幕外，再滑入；关闭时滑回屏幕外
+        var entered by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { entered = true }
+        val panelOffset by animateDpAsState(
+            targetValue = if (entered && visible) 0.dp else panelWidth,
+            animationSpec = tween(240),
+            label = "settingsPanel",
+        )
+        val sheetOffset by animateDpAsState(
+            targetValue = if (entered && visible) 0.dp else maxHeight,
+            animationSpec = tween(240),
+            label = "settingsSheet",
+        )
+        if (bottomSheet) {
+            // 详情播放页：底部弹层，对齐详情面板——小横条或点击遮罩关闭
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.5f))
+                    .clickable(
+                        interactionSource = scrimInteraction,
+                        indication = null,
+                        onClick = onDismiss,
+                    ),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.92f)
+                        .offset(y = sheetOffset)
+                        .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                        .background(skin.overlaySurface)
+                        .clickable(interactionSource = contentInteraction, indication = null) {}
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    // 顶部小横条：点击关闭
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onDismiss)
+                            .padding(horizontal = 36.dp, vertical = 10.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .width(36.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(skin.muted.copy(alpha = 0.3f)),
+                        )
+                    }
+                    Text(
+                        text = "播放设置",
+                        color = skin.text,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    settingsContent()
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable(
+                            interactionSource = scrimInteraction,
+                            indication = null,
+                            onClick = onDismiss,
+                        ),
+                )
+                Column(
+                    Modifier
+                        .fillMaxHeight()
+                        .width(panelWidth)
+                        .offset(x = panelOffset)
+                        .background(skin.overlaySurface)
+                        .clickable(interactionSource = contentInteraction, indication = null) {}
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    // 标题 + 右上角关闭，与选集面板顶部一致
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "播放设置",
+                            color = skin.text,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ControlCircularButton(
+                            icon = Icons.Rounded.Close,
+                            contentDesc = "关闭",
+                            onClick = onDismiss,
+                            useSkin = true,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    settingsContent()
                 }
             }
         }
