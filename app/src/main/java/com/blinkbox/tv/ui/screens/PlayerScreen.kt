@@ -47,7 +47,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -498,7 +497,7 @@ fun PlayerScreen(
         } else {
             // 关闭面板后重新开始自动隐藏倒计时，避免控制栏瞬间消失
             touchControls()
-            delay(240)
+            delay(280)
             settingsMounted = false
         }
     }
@@ -1990,10 +1989,11 @@ fun PlayerScreen(
         if (settingsMounted) {
             AnimatedVisibility(
                 visible = settingsOpen,
-                enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 3 },
-                exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 3 },
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(260)),
             ) {
                 PlaybackSettingsSheet(
+                    visible = settingsOpen,
                     accent = accent.primary,
                     speed = speed,
                     autoNext = autoNext,
@@ -2483,7 +2483,12 @@ private fun LandscapeTopBar(
             )
             Spacer(Modifier.width(8.dp))
         }
-        Column(horizontalAlignment = Alignment.End) {
+        // 右上角状态：电量图标 → 时间，横向一行
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            BatteryStatusIcon(level = batteryPct)
             if (clock.isNotBlank()) {
                 Text(
                     text = clock,
@@ -2492,19 +2497,50 @@ private fun LandscapeTopBar(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            if (batteryPct in 0..100) {
-                Text(
-                    text = "$batteryPct%",
-                    color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 10.sp,
-                )
-            }
         }
         Spacer(Modifier.width(10.dp))
         ControlCircularButton(
             icon = Icons.Rounded.PictureInPictureAlt,
             contentDesc = "画中画",
             onClick = onPip,
+        )
+    }
+}
+
+/** 顶栏电量图标：按电量填充，低电量变红；未知电量只画外框。 */
+@Composable
+private fun BatteryStatusIcon(level: Int) {
+    val known = level in 0..100
+    val color = when {
+        !known -> Color.White.copy(alpha = 0.65f)
+        level <= 20 -> Color(0xFFF87171)
+        else -> Color.White
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .width(17.dp)
+                .height(9.dp)
+                .border(1.dp, color.copy(alpha = 0.85f), RoundedCornerShape(2.dp))
+                .padding(1.5.dp),
+        ) {
+            if (level > 0) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(level.coerceAtMost(100) / 100f)
+                        .background(color, RoundedCornerShape(1.dp)),
+                )
+            }
+        }
+        Box(
+            Modifier
+                .width(2.dp)
+                .height(4.dp)
+                .background(
+                    color.copy(alpha = 0.85f),
+                    RoundedCornerShape(topEnd = 1.dp, bottomEnd = 1.dp),
+                ),
         )
     }
 }
@@ -3660,6 +3696,7 @@ private fun FocusAction(
  */
 @Composable
 private fun PlaybackSettingsSheet(
+    visible: Boolean,
     accent: Color,
     speed: Float,
     autoNext: Boolean,
@@ -3712,7 +3749,6 @@ private fun PlaybackSettingsSheet(
     val skin = LocalPlayerSkin.current
     val scrimInteraction = remember { MutableInteractionSource() }
     val contentInteraction = remember { MutableInteractionSource() }
-    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.92f).dp
     // 0 = 播放参数，1 = 画面
     var tab by remember { mutableIntStateOf(0) }
 
@@ -3770,68 +3806,98 @@ private fun PlaybackSettingsSheet(
     val introSkipSelected = skipOptions.indexOf(introSkipSec).coerceAtLeast(0)
     val outroSkipSelected = skipOptions.indexOf(outroSkipSec).coerceAtLeast(0)
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.6f))
-            .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = maxHeight)
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                .background(skin.overlaySurface)
-                .clickable(interactionSource = contentInteraction, indication = null) {}
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-        ) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // 和选集面板一致：右侧固定宽度抽屉 + 半透明遮罩
+        val panelWidth = (maxWidth * 0.42f).coerceAtMost(380.dp)
+        // 首次挂载时先放在屏幕外，再滑入；关闭时滑回屏幕外
+        var entered by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { entered = true }
+        val panelOffset by animateDpAsState(
+            targetValue = if (entered && visible) 0.dp else panelWidth,
+            animationSpec = tween(240),
+            label = "settingsPanel",
+        )
+        Row(Modifier.fillMaxSize()) {
             Box(
                 Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .width(36.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(skin.muted.copy(alpha = 0.3f)),
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = scrimInteraction,
+                        indication = null,
+                        onClick = onDismiss,
+                    ),
             )
-            Spacer(Modifier.height(14.dp))
-            Text(text = "播放设置", color = skin.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(14.dp))
-
-            // 双 Tab：播放参数 / 画面
-            Row(
+            Column(
                 Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(skin.surfaceAlt)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .fillMaxHeight()
+                    .width(panelWidth)
+                    .offset(x = panelOffset)
+                    .background(skin.overlaySurface)
+                    .clickable(interactionSource = contentInteraction, indication = null) {}
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
-                listOf("播放参数", "画面").forEachIndexed { idx, label ->
-                    val selected = tab == idx
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(if (selected) accent.copy(alpha = 0.22f) else Color.Transparent)
-                            .clickable { tab = idx }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            color = if (selected) accent else skin.muted,
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        )
+                // 标题 + 右上角关闭，与选集面板顶部一致
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "播放设置",
+                        color = skin.text,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ControlCircularButton(
+                        icon = Icons.Rounded.Close,
+                        contentDesc = "关闭",
+                        onClick = onDismiss,
+                        useSkin = true,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+
+                // 双 Tab：播放参数 / 画面
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(skin.surfaceAlt)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf("播放参数", "画面").forEachIndexed { idx, label ->
+                        val selected = tab == idx
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (selected) accent.copy(alpha = 0.22f) else Color.Transparent)
+                                .clickable { tab = idx }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) accent else skin.muted,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        }
                     }
                 }
-            }
-            Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
 
-            if (tab == 1) {
+                // 内容区独立滚动，标题和 Tab 固定
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    if (tab == 1) {
                 // ── 🎬 画面 ──────────────────────────────────
                 GroupHeader("🎬 画面")
                 Spacer(Modifier.height(8.dp))
@@ -4023,6 +4089,8 @@ private fun PlaybackSettingsSheet(
                 }
             }
             Spacer(Modifier.height(8.dp))
+                }
+            }
         }
     }
 }
@@ -4177,7 +4245,7 @@ private fun SheetChipRow(
     ) {
         labels.forEachIndexed { idx, label ->
             val isSelected = idx == selected
-            val shape = RoundedCornerShape(14.dp)
+            val shape = RoundedCornerShape(10.dp)
             var focused by remember { mutableStateOf(false) }
             val chipScale by animateFloatAsState(
                 targetValue = if (isSelected) 1.06f else 1f,
@@ -4202,7 +4270,7 @@ private fun SheetChipRow(
                     )
                     .onFocusChanged { focused = it.isFocused }
                     .clickable { onSelect(idx) }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
                 Text(
                     text = label,
