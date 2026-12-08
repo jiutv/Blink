@@ -5,6 +5,7 @@ import com.blinkbox.tv.model.ParseConfig
 import com.blinkbox.tv.model.PlaybackKind
 import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.SiteConfig
+import com.blinkbox.tv.model.parsePlaybackSkips
 import com.blinkbox.tv.model.toPlaybackDrm
 import com.blinkbox.tv.model.toPlaybackTimeshift
 import kotlinx.coroutines.CancellationException
@@ -476,6 +477,7 @@ class PlaybackResolver(
             kind = PlaybackKind.Parsed,
             drm = root.toPlaybackDrm(),
             timeshift = root.toPlaybackTimeshift(),
+            skips = parsePlaybackSkips(root["skips"]),
         )
     }
 

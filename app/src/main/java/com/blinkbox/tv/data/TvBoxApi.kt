@@ -14,6 +14,7 @@ import com.blinkbox.tv.model.PlaybackKind
 import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.SiteConfig
 import com.blinkbox.tv.model.TvBoxConfig
+import com.blinkbox.tv.model.parsePlaybackSkips
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -454,6 +455,7 @@ class TvBoxApi(
             url = normalizePlayUrl(url),
             headers = headers,
             kind = PlaybackKind.Parsed,
+            skips = parsePlaybackSkips(root["skips"]),
         )
     }
 

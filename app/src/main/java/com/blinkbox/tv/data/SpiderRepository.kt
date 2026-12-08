@@ -14,6 +14,7 @@ import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.model.PlaybackKind
 import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.SiteConfig
+import com.blinkbox.tv.model.parsePlaybackSkips
 import com.blinkbox.tv.model.toPlaybackDrm
 import com.blinkbox.tv.model.toPlaybackTimeshift
 import com.blinkbox.tv.spider.SpiderClient
@@ -147,6 +148,7 @@ class SpiderRepository(
                 }
             }
             val danmaku = root["danmaku"] ?: data?.get("danmaku")
+            val skips = root["skips"] ?: data?.get("skips")
 
             // 多地址返回（`["url1","url2"]`）：先播第一条
             var url = firstUrl(rawUrl)
@@ -214,6 +216,7 @@ class SpiderRepository(
                         drm = root.toPlaybackDrm(),
                         timeshift = root.toPlaybackTimeshift(),
                         danmakuUrl = parseDanmakuUrl(danmaku),
+                        skips = parsePlaybackSkips(skips),
                     )
                 }
                 error("Spider 没有返回播放地址")
@@ -231,6 +234,7 @@ class SpiderRepository(
                 drm = root.toPlaybackDrm(),
                 timeshift = root.toPlaybackTimeshift(),
                 danmakuUrl = parseDanmakuUrl(danmaku),
+                skips = parsePlaybackSkips(skips),
             )
         }
     }

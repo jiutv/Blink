@@ -114,6 +114,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -185,6 +186,7 @@ import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.cast.DlnaCast
 import com.blinkbox.tv.cast.DlnaDevice
+import com.blinkbox.tv.model.PlaybackSkip
 import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.PlaybackTimeshift
 import com.blinkbox.tv.ui.theme.AccentPalette
@@ -388,12 +390,25 @@ fun PlayerScreen(
             danmakuItems = DanmakuLoader.load(danmakuUrl).getOrDefault(emptyList())
         }
     }
-    // 跳过片头/片尾（秒），0 = 关闭；轻量持久化，重进播放器仍生效
+    // 跳过片头/片尾（秒），0 = 关闭；按剧记忆，未设置时回落到全局默认值
     val skipPrefs = remember {
         context.getSharedPreferences("blinkbox_player_skip", Context.MODE_PRIVATE)
     }
-    var introSkipSec by remember { mutableIntStateOf(skipPrefs.getInt("intro", 0)) }
-    var outroSkipSec by remember { mutableIntStateOf(skipPrefs.getInt("outro", 0)) }
+    val skipKey = "${item.siteKey}:${item.id}"
+    var introSkipSec by remember(skipKey) {
+        mutableIntStateOf(skipPrefs.getInt("intro:$skipKey", skipPrefs.getInt("intro", 0)))
+    }
+    var outroSkipSec by remember(skipKey) {
+        mutableIntStateOf(skipPrefs.getInt("outro:$skipKey", skipPrefs.getInt("outro", 0)))
+    }
+    // 数据源下发的 skips（片头 / 中段 / 片尾），由 startSource 填充
+    var activeSkips by remember(skipKey) { mutableStateOf(emptyList<PlaybackSkip>()) }
+    // 本集是否已经自动跳过片头 / 触发过片尾，避免用户手动拖回后又被拉走
+    val episodeSkipKey = "${index}:${episodes.getOrNull(index)?.url.orEmpty()}"
+    var introAutoApplied by remember(episodeSkipKey) { mutableStateOf(false) }
+    var outroTriggered by remember(episodeSkipKey) { mutableStateOf(false) }
+    // 本集起播位置：用于避免播放器刚 prepare 时 position 还是 0 就误判为“在片头”
+    var episodeStartMs by remember(episodeSkipKey) { mutableLongStateOf(0L) }
     // 字幕延迟：内置 SubtitleView 不支持偏移，延迟期间由 Compose 覆盖层在到点后显示
     var delayedCues by remember { mutableStateOf<List<Cue>>(emptyList()) }
     var lastShiftCues by remember { mutableStateOf<List<Cue>>(emptyList()) }
@@ -693,6 +708,7 @@ fun PlayerScreen(
 
     fun startSource(source: PlaybackSource, positionMs: Long) {
         activeSource = source
+        activeSkips = source.skips
         // 只在新片源自带 timeshift 时更新回看模板；时移重播返回的地址不含 timeshift，沿用原模板
         source.timeshift?.takeIf { it.isValid(System.currentTimeMillis()) }?.let { config ->
             timeshiftConfig = config
@@ -902,6 +918,7 @@ fun PlayerScreen(
 
     fun playEpisode(episode: Episode, positionMs: Long) {
         captureCurrentProgress()
+        episodeStartMs = positionMs.coerceAtLeast(0L)
         lastPlayedEpisode = episode
         error = null
         // 新一集重新判定时移；旧的回看锚点与进行中的时移请求全部作废
@@ -1206,11 +1223,22 @@ fun PlayerScreen(
     // 时移可用时，控制栏按可拖动进度条渲染；停在直播边缘仍显示 LIVE
     val barLive = isLive && (!tsActive || tsAtLive)
 
-    // 片头/片尾跳过按钮：只在已知时长、且处于对应区间时显示
-    val introSkipVisible = !isLive && introSkipSec > 0 && playDuration > 0 &&
-        playPosition < introSkipSec * 1000
-    val outroSkipVisible = !isLive && outroSkipSec > 0 && playDuration > 0 &&
-        playDuration - playPosition in 1..(outroSkipSec * 1000)
+    // 片头/片尾跳过：按剧记忆的秒数 + 数据源 skips；超过单集一半视为无效，避免整集被吞
+    val skipDurationMs = playDuration.toLong()
+    val skipLimitMs = skipDurationMs / 2
+    val introSkipMs = if (!isLive && skipLimitMs > 0L) {
+        (introSkipSec * 1000L).takeIf { it in 1L until skipLimitMs } ?: 0L
+    } else 0L
+    val outroSkipMs = if (!isLive && skipLimitMs > 0L) {
+        (outroSkipSec * 1000L).takeIf { it in 1L until skipLimitMs } ?: 0L
+    } else 0L
+    val introSkipVisible = introSkipMs > 0L && playPosition.toLong() < introSkipMs
+    val outroSkipVisible = outroSkipMs > 0L &&
+        (skipDurationMs - playPosition.toLong()) in 1L..outroSkipMs
+
+    // 轮询协程只跟随 player 重建，这里用最新值避免切集/换源后读到旧列表
+    val latestEpisodes by rememberUpdatedState(episodes)
+    val latestSkips by rememberUpdatedState(activeSkips)
 
     // 每 250ms 轮询一次播放状态
     LaunchedEffect(player) {
@@ -1241,6 +1269,42 @@ fun PlayerScreen(
                     scope.launch {
                         delay(shiftMs.toLong())
                         if (token == cueShiftToken) delayedCues = cues
+                    }
+                }
+            }
+            // 自动跳过：片头 / 中段 / 片尾（按剧设置 + 数据源 skips）
+            if (!isLive && playDuration > 0) {
+                val durationMs = playDuration.toLong()
+                val capMs = durationMs / 2
+                val posMs = playPosition.toLong()
+                val skips = latestSkips
+                if (!introAutoApplied) {
+                    val openingEnd = skips.firstOrNull {
+                        it.isOpening && !it.isToEnd() && it.start == 0L
+                    }?.end?.takeIf { it in 1L until capMs } ?: 0L
+                    val configured = introSkipSec * 1000L
+                    val introMs = if (configured in 1L until capMs) configured else 0L
+                    val target = maxOf(introMs, openingEnd)
+                    // 续播点在片头之后时不能往回跳
+                    val from = maxOf(posMs, episodeStartMs)
+                    if (target > 0L && from < target) player.seekTo(target)
+                    introAutoApplied = true
+                }
+                skips.firstOrNull { it.isMiddle && it.contains(posMs) }?.end?.let { end ->
+                    player.seekTo(end.coerceIn(posMs, durationMs))
+                }
+                if (!outroTriggered) {
+                    val remaining = durationMs - posMs
+                    val endingSegment = skips.any { it.isEnding && it.contains(posMs) }
+                    val configured = outroSkipSec * 1000L
+                    val outroMs = if (configured in 1L until capMs) configured else 0L
+                    if (endingSegment || (outroMs > 0L && remaining <= outroMs)) {
+                        outroTriggered = true
+                        if (index < latestEpisodes.lastIndex) {
+                            switchEpisodeIndex(index + 1)
+                        } else {
+                            player.seekTo(durationMs)
+                        }
                     }
                 }
             }
@@ -1988,11 +2052,13 @@ fun PlayerScreen(
                     onSubtitleSize = { subtitleSizeDp = it },
                     onIntroSkip = {
                         introSkipSec = it
-                        skipPrefs.edit().putInt("intro", it).apply()
+                        skipPrefs.edit().putInt("intro:$skipKey", it).apply()
+                        introAutoApplied = false
                     },
                     onOutroSkip = {
                         outroSkipSec = it
-                        skipPrefs.edit().putInt("outro", it).apply()
+                        skipPrefs.edit().putInt("outro:$skipKey", it).apply()
+                        outroTriggered = false
                     },
                     onScreenLock = { screenLocked = it },
                     onSleepTimer = { sleepTimerMin = it },
@@ -2084,16 +2150,22 @@ fun PlayerScreen(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (outroSkipVisible && index < episodes.lastIndex) {
-                SkipChip("跳过片尾 · 下一集") {
+            if (outroSkipVisible) {
+                SkipChip(if (index < episodes.lastIndex) "跳过片尾 · 下一集" else "跳过片尾") {
                     markInteractive()
-                    switchEpisodeIndex(index + 1)
+                    outroTriggered = true
+                    if (index < episodes.lastIndex) {
+                        switchEpisodeIndex(index + 1)
+                    } else {
+                        player.seekTo(skipDurationMs)
+                    }
                 }
             }
             if (introSkipVisible) {
                 SkipChip("跳过片头") {
                     markInteractive()
-                    player.seekTo(introSkipSec * 1000L)
+                    introAutoApplied = true
+                    player.seekTo(introSkipMs)
                 }
             }
         }
