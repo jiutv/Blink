@@ -131,6 +131,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.key.KeyEventType
@@ -329,6 +330,24 @@ fun PlayerScreen(
     // 切换解码方式前的播放进度，播放器重建后从这里接着播
     var pendingDecoderResumeMs by remember { mutableLongStateOf(0L) }
     var speed by remember { mutableFloatStateOf(1f) }
+    var tempSpeedActive by remember { mutableStateOf(false) }
+    val startTempSpeed = {
+        tempSpeedActive = true
+        val boost = (speed * 2f).coerceAtMost(4f)
+        player.setPlaybackSpeed(boost)
+        markInteractive()
+        android.widget.Toast.makeText(
+            context,
+            "临时加速 ${if (boost == boost.toInt().toFloat()) boost.toInt() else boost}x  松手恢复",
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
+    }
+    val stopTempSpeed = {
+        if (tempSpeedActive) {
+            tempSpeedActive = false
+            player.setPlaybackSpeed(speed)
+        }
+    }
     var subtitles by remember { mutableStateOf(true) }
     var autoNext by remember { mutableStateOf(true) }
     var autoPreload by remember { mutableStateOf(true) }
@@ -489,6 +508,8 @@ fun PlayerScreen(
     var fullscreen by remember {
         mutableStateOf(configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
     }
+    // 强制横屏锁定：竖屏视频全屏时用户主动锁横屏
+    var forceLandscapeLock by remember { mutableStateOf(false) }
     // 电视/盒子不参与方向切换（很多 TV 的 smallestScreenWidthDp 也只有 540）；手机/平板可以转
     val isPhoneLike = (configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) !=
         Configuration.UI_MODE_TYPE_TELEVISION
@@ -1322,7 +1343,12 @@ fun PlayerScreen(
                         configured < 0L -> endingSegment
                         else -> false
                     }
-                    if (trigger) {
+                    // 没有配置片尾且片尾片段也没命中时，自动连播开启则在剩余 2~3s 时预触发下一集
+                    // （提前切集避免 STATE_ENDED 竞争，也消掉结尾黑屏间隙）
+                    val preTrigger = !trigger && autoNext &&
+                        remaining in 2000L..3000L &&
+                        index < latestEpisodes.lastIndex
+                    if (trigger || preTrigger) {
                         outroTriggered = true
                         if (index < latestEpisodes.lastIndex) {
                             switchEpisodeIndex(index + 1)
@@ -1356,6 +1382,7 @@ fun PlayerScreen(
     fun exitFullscreen() {
         // 退出全屏 = 回到详情页 UI；全屏状态与设备方向解耦
         fullscreen = false
+        forceLandscapeLock = false
         settingsOpen = false
         episodesOpen = false
         sourcesOpen = false
@@ -1430,11 +1457,13 @@ fun PlayerScreen(
     fun toggleFullscreen() {
         val target = !fullscreen
         fullscreen = target
+        forceLandscapeLock = false
         settingsOpen = false
         episodesOpen = false
         markInteractive()
         if (target) {
-            // 竖屏视频（短剧）全屏时保持竖屏，只有横屏视频才强制横屏
+            // 竖屏视频（短剧）全屏时保持竖屏，只有横屏视频才强制横屏；
+            // 用户可后续点"强制横屏"按钮覆盖
             if (!isPortraitVideo) {
                 activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             }
@@ -1444,6 +1473,20 @@ fun PlayerScreen(
         } else {
             // 平板/TV：恢复系统方向，靠 fullscreen 标记展示详情布局
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    fun toggleForceLandscape() {
+        forceLandscapeLock = !forceLandscapeLock
+        if (forceLandscapeLock) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            // 取消强制：竖屏视频回到竖屏，横屏视频保持横屏
+            if (isPortraitVideo) {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            } else {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
         }
     }
 
@@ -1670,6 +1713,9 @@ fun PlayerScreen(
                         bufferedMs = if (tsActive) tsDurationMs.toInt() else playBuffered,
                         netSpeedBps = bitrateEstimate,
                         isFullscreen = true,
+                        isPortraitVideo = isPortraitVideo,
+                        forceLandscapeLock = forceLandscapeLock,
+                        onToggleForceLandscape = { markInteractive(); toggleForceLandscape() },
                         onUserInteraction = { touchControls() },
                         isPlaying = playIsPlaying,
                         accent = accent.primary,
@@ -1779,6 +1825,8 @@ fun PlayerScreen(
                         onToggleFullscreen = { markInteractive(); exitFullscreen() },
                         onOpenSettings = { markInteractive(); settingsOpen = true },
                         showWhenLocked = !screenLocked,
+                        onStartTempSpeed = startTempSpeed,
+                        onStopTempSpeed = stopTempSpeed,
                     )
                 }
             }
@@ -1992,6 +2040,8 @@ fun PlayerScreen(
                             showExitIcon = fullscreen,
                             onOpenSettings = { touchControls(); settingsOpen = true },
                             showSettings = false,
+                            onStartTempSpeed = startTempSpeed,
+                            onStopTempSpeed = stopTempSpeed,
                         )
                     }
                 }
@@ -3124,6 +3174,9 @@ private fun PlayerControlBar(
     hasNext: Boolean = true,
     netSpeedBps: Long = 0L,
     isFullscreen: Boolean = false,
+    isPortraitVideo: Boolean = false,
+    forceLandscapeLock: Boolean = false,
+    onToggleForceLandscape: () -> Unit = {},
     showExitIcon: Boolean = false,
     onUserInteraction: () -> Unit = {},
     onSeek: (Int) -> Unit,
@@ -3144,6 +3197,8 @@ private fun PlayerControlBar(
     onOpenSettings: () -> Unit,
     showSettings: Boolean = true,
     showWhenLocked: Boolean = true,
+    onStartTempSpeed: () -> Unit = {},
+    onStopTempSpeed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (!showWhenLocked) return
@@ -3157,6 +3212,9 @@ private fun PlayerControlBar(
             isPlaying = isPlaying,
             accent = accent,
             isLive = isLive,
+            isPortraitVideo = isPortraitVideo,
+            forceLandscapeLock = forceLandscapeLock,
+            onToggleForceLandscape = onToggleForceLandscape,
             timeshiftStartMs = timeshiftStartMs,
             hasPrev = hasPrev,
             hasNext = hasNext,
@@ -3176,6 +3234,8 @@ private fun PlayerControlBar(
             onOpenEpisodes = onOpenEpisodes,
             onToggleFullscreen = onToggleFullscreen,
             onOpenSettings = onOpenSettings,
+            onStartTempSpeed = onStartTempSpeed,
+            onStopTempSpeed = onStopTempSpeed,
             modifier = modifier,
         )
         return
@@ -3196,25 +3256,14 @@ private fun PlayerControlBar(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 播放/暂停
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() },
-                        onClick = onPlayPause,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (isPlaying) "暂停" else "播放",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
+            // 播放/暂停（支持长按临时加速）
+            ControlCircularButton(
+                icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDesc = if (isPlaying) "暂停（长按临时加速）" else "播放",
+                onClick = onPlayPause,
+                onLongClick = onStartTempSpeed,
+                onRelease = onStopTempSpeed,
+            )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = when {
@@ -3363,6 +3412,25 @@ private fun PlayerControlBar(
             }
             Spacer(Modifier.width(4.dp))
 
+            // 非全屏也能快捷切换字幕 / 选集
+            if (onToggleSubtitles != null) {
+                ControlCircularButton(
+                    icon = if (subtitlesOn) Icons.Rounded.Subtitles else Icons.Rounded.Subtitles,
+                    contentDesc = if (subtitlesOn) "关闭字幕" else "开启字幕",
+                    onClick = { touchControls(); onToggleSubtitles() },
+                    tint = if (subtitlesOn) Color.White else Color.White.copy(alpha = 0.5f),
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            onOpenEpisodes?.let { open ->
+                ControlCircularButton(
+                    icon = Icons.Rounded.PlaylistPlay,
+                    contentDesc = "选集",
+                    onClick = open,
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+
             onToggleFullscreen?.let { toggle ->
                 ControlCircularButton(
                     icon = if (showExitIcon) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
@@ -3395,6 +3463,9 @@ private fun FullscreenControlBar(
     isPlaying: Boolean,
     accent: Color,
     isLive: Boolean,
+    isPortraitVideo: Boolean = false,
+    forceLandscapeLock: Boolean = false,
+    onToggleForceLandscape: () -> Unit = {},
     timeshiftStartMs: Long = 0L,
     hasPrev: Boolean,
     hasNext: Boolean,
@@ -3414,6 +3485,8 @@ private fun FullscreenControlBar(
     onOpenEpisodes: (() -> Unit)?,
     onToggleFullscreen: (() -> Unit)?,
     onOpenSettings: () -> Unit,
+    onStartTempSpeed: () -> Unit = {},
+    onStopTempSpeed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var scrubFraction by remember { mutableFloatStateOf(-1f) }
@@ -3593,8 +3666,10 @@ private fun FullscreenControlBar(
                 Spacer(Modifier.width(10.dp))
                 ControlCircularButton(
                     icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDesc = if (isPlaying) "暂停" else "播放",
+                    contentDesc = if (isPlaying) "暂停（长按临时加速）" else "播放",
                     onClick = onPlayPause,
+                    onLongClick = onStartTempSpeed,
+                    onRelease = onStopTempSpeed,
                 )
                 Spacer(Modifier.width(10.dp))
                 ControlCircularButton(
@@ -3626,6 +3701,16 @@ private fun FullscreenControlBar(
                     )
                 }
                 Spacer(Modifier.weight(1f))
+                // 竖屏视频场景：给一个强制横屏锁定按钮
+                if (isPortraitVideo) {
+                    ControlCircularButton(
+                        icon = Icons.Rounded.SwapHoriz,
+                        contentDesc = if (forceLandscapeLock) "取消强制横屏" else "强制横屏",
+                        onClick = onToggleForceLandscape,
+                        tint = if (forceLandscapeLock) accent else Color.White,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
                 onOpenEpisodes?.let { open ->
                     ControlCircularButton(
                         icon = Icons.Rounded.PlaylistPlay,
@@ -3736,12 +3821,18 @@ private fun ControlCircularButton(
     enabled: Boolean = true,
     tint: Color = Color.White,
     useSkin: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onRelease: (() -> Unit)? = null,
 ) {
     val skin = LocalPlayerSkin.current
     var focused by remember { mutableStateOf(false) }
+    val stableKey = remember(contentDesc, onLongClick != null, onRelease != null) {
+        contentDesc.hashCode() * 31 + (if (onLongClick != null) 1 else 0) * 13 + (if (onRelease != null) 1 else 0)
+    }
     val idleBg = if (useSkin) skin.surface else Color.White.copy(alpha = 0.1f)
     val focusBg = if (useSkin) skin.surfaceAlt else Color.White.copy(alpha = 0.22f)
     val focusBorder = if (useSkin) skin.accent else Color.White.copy(alpha = 0.9f)
+    val longPressTimeout = 500L
     Box(
         Modifier
             .size(36.dp)
@@ -3756,11 +3847,43 @@ private fun ControlCircularButton(
                 },
             )
             .onFocusChanged { focused = it.isFocused }
-            .clickable(
-                enabled = enabled,
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = onClick,
+            .then(
+                if (enabled && (onLongClick != null || onRelease != null)) {
+                    Modifier.pointerInput(stableKey) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    var longPressed = false
+                                    val longPressJob = onLongClick?.let { long ->
+                                        coroutineScope.launch {
+                                            delay(longPressTimeout)
+                                            longPressed = true
+                                            long()
+                                        }
+                                    }
+                                    var up = false
+                                    while (!up) {
+                                        val ev = awaitPointerEvent()
+                                        if (ev.changes.any { it.id == down.id && !it.pressed }) up = true
+                                    }
+                                    longPressJob?.cancel()
+                                    if (!longPressed) onClick()
+                                    onRelease?.invoke()
+                                }
+                            }
+                        }
+                    }
+                } else if (enabled) {
+                    Modifier.clickable(
+                        enabled = enabled,
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
             ),
         contentAlignment = Alignment.Center,
     ) {
