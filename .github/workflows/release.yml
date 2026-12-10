@@ -8,6 +8,7 @@ on:
       - '.github/**'
       - 'scripts/**'
       - 'gradle/wrapper/**'
+      - 'gradle.properties'
       - 'ui-preview/**'
       - '.trae-**'
   workflow_dispatch:
