@@ -89,7 +89,7 @@ data class PlaybackSkip(
 }
 
 /** 从 playerContent / 解析接口返回的 `skips` 数组里解析片段，无效项直接丢弃。 */
-internal fun parsePlaybackSkips(element: JsonElement?): List<PlaybackSkip> {
+fun parsePlaybackSkips(element: JsonElement?): List<PlaybackSkip> {
     val array = element as? JsonArray ?: return emptyList()
     return array.mapNotNull { item ->
         val obj = item as? JsonObject ?: return@mapNotNull null
@@ -101,7 +101,7 @@ internal fun parsePlaybackSkips(element: JsonElement?): List<PlaybackSkip> {
 }
 
 /** 从 JAR 返回的播放 JSON 中读取 `drm`，字段缺失或无效时返回 null。 */
-internal fun JsonObject.toPlaybackDrm(): PlaybackDrm? {
+fun JsonObject.toPlaybackDrm(): PlaybackDrm? {
     val node = this["drm"] as? JsonObject ?: return null
     val key = node.text("key").orEmpty()
     val type = node.text("type").orEmpty()
@@ -115,7 +115,7 @@ internal fun JsonObject.toPlaybackDrm(): PlaybackDrm? {
 }
 
 /** 从 JAR 返回的播放 JSON 中读取 `timeshift`，字段缺失或无效时返回 null。 */
-internal fun JsonObject.toPlaybackTimeshift(): PlaybackTimeshift? {
+fun JsonObject.toPlaybackTimeshift(): PlaybackTimeshift? {
     val node = this["timeshift"] as? JsonObject ?: return null
     val url = node.text("url")?.trim().orEmpty()
     if (url.isBlank()) return null
@@ -144,7 +144,8 @@ private fun JsonObject.headerMap(): Map<String, String> {
 }
 
 private fun JsonObject.primitiveMap(): Map<String, String> = buildMap {
-    forEach { (key, element) ->
+    // 显式限定外层 JsonObject，否则 forEach 会绑定到 buildMap 的空构造器上
+    this@primitiveMap.forEach { (key, element) ->
         val text = (element as? JsonPrimitive)?.content ?: return@forEach
         if (key.isNotBlank() && text.isNotBlank()) put(key, text)
     }

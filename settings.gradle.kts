@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "BlinkBox"
 include(":app")
+include(":kernel")
