@@ -1986,41 +1986,37 @@ fun PlayerScreen(
                         }
 
                         // 左下：播放/暂停、右下：全屏（controlsVisible 时淡入，方便长按调出控制层）
-                        AnimatedVisibility(
-                            visible = controlsVisible,
-                            enter = fadeIn(tween(180)),
-                            exit = fadeOut(tween(180)),
+                        val overlayAlpha by animateFloatAsState(
+                            targetValue = if (controlsVisible) 1f else 0f,
+                            animationSpec = tween(180),
+                            label = "portraitOverlayAlpha",
+                        )
+                        Row(
+                            Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 12.dp, bottom = 10.dp)
+                                .alpha(overlayAlpha),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(start = 12.dp, bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ControlCircularButton(
-                                    icon = if (playIsPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDesc = if (playIsPlaying) "暂停" else "播放",
-                                    onClick = {
-                                        touchControls()
-                                        if (player.isPlaying) player.pause() else player.play()
-                                    },
-                                    onLongClick = startTempSpeed,
-                                )
-                            }
+                            ControlCircularButton(
+                                icon = if (playIsPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDesc = if (playIsPlaying) "暂停" else "播放",
+                                onClick = {
+                                    touchControls()
+                                    if (player.isPlaying) player.pause() else player.play()
+                                },
+                                onLongClick = startTempSpeed,
+                            )
                         }
-                        AnimatedVisibility(
-                            visible = controlsVisible,
-                            enter = fadeIn(tween(180)),
-                            exit = fadeOut(tween(180)),
+                        Row(
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 12.dp, bottom = 10.dp)
+                                .alpha(overlayAlpha),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(end = 12.dp, bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ControlCircularButton(
-                                    icon = Icons.Rounded.Fullscreen,
+                            ControlCircularButton(
+                                icon = Icons.Rounded.Fullscreen,
                                     contentDesc = "全屏",
                                     onClick = { touchControls(); toggleFullscreen() },
                                 )
