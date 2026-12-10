@@ -410,6 +410,16 @@ fun PlayerScreen(
     val episodeSkipKey = "${index}:${episodes.getOrNull(index)?.url.orEmpty()}"
     var introAutoApplied by remember(episodeSkipKey) { mutableStateOf(false) }
     var outroTriggered by remember(episodeSkipKey) { mutableStateOf(false) }
+    fun applyIntroSkip(valueMs: Long) {
+        introSkipMs = valueMs
+        skipPrefs.edit().putLong("introMs:$skipKey", valueMs).apply()
+        introAutoApplied = false
+    }
+    fun applyOutroSkip(valueMs: Long) {
+        outroSkipMs = valueMs
+        skipPrefs.edit().putLong("outroMs:$skipKey", valueMs).apply()
+        outroTriggered = false
+    }
     // 本集起播位置：用于避免播放器刚 prepare 时 position 还是 0 就误判为“在片头”
     var episodeStartMs by remember(episodeSkipKey) { mutableLongStateOf(0L) }
     // 字幕延迟：内置 SubtitleView 不支持偏移，延迟期间由 Compose 覆盖层在到点后显示
@@ -1696,6 +1706,66 @@ fun PlayerScreen(
                         },
                         onPrev = { markInteractive(); if (index > 0) switchEpisodeIndex(index - 1) },
                         onNext = { markInteractive(); if (index < episodes.lastIndex) switchEpisodeIndex(index + 1) },
+                        introSkipMs = introSkipMs,
+                        outroSkipMs = outroSkipMs,
+                        onSetIntroSkip = {
+                            markInteractive()
+                            val pos = player.currentPosition.coerceAtLeast(0L)
+                            val limit = opEdLimitMs(playDuration.toLong())
+                            when {
+                                limit <= 0L -> Unit
+                                pos < 1000L ->
+                                    android.widget.Toast.makeText(context, "播放 1 秒后再设置片头", android.widget.Toast.LENGTH_SHORT).show()
+                                pos > limit ->
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "片头只能设在开头 ${formatSkipMillis(limit)} 内",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                else -> {
+                                    applyIntroSkip(pos)
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "片头已设为 ${formatSkipMillis(pos)}",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
+                        },
+                        onResetIntroSkip = {
+                            markInteractive()
+                            applyIntroSkip(SKIP_AUTO_MS)
+                            android.widget.Toast.makeText(context, "片头已恢复自动", android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                        onSetOutroSkip = {
+                            markInteractive()
+                            val remaining = playDuration.toLong() - player.currentPosition.coerceAtLeast(0L)
+                            val limit = opEdLimitMs(playDuration.toLong())
+                            when {
+                                limit <= 0L -> Unit
+                                remaining < 1000L ->
+                                    android.widget.Toast.makeText(context, "请提前一点设置片尾", android.widget.Toast.LENGTH_SHORT).show()
+                                remaining > limit ->
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "片尾只能设在结尾 ${formatSkipMillis(limit)} 内",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                else -> {
+                                    applyOutroSkip(remaining)
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "片尾已设为 ${formatSkipMillis(remaining)}",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
+                        },
+                        onResetOutroSkip = {
+                            markInteractive()
+                            applyOutroSkip(SKIP_AUTO_MS)
+                            android.widget.Toast.makeText(context, "片尾已恢复自动", android.widget.Toast.LENGTH_SHORT).show()
+                        },
                         onToggleSubtitles = if (isLive) null else ({ markInteractive(); toggleSubtitles() }),
                         onOpenEpisodes = if (!isLive && episodes.isNotEmpty()) {
                             ({ markInteractive(); episodesOpen = true })
@@ -2060,10 +2130,6 @@ fun PlayerScreen(
                     strategyPref = strategyPref,
                     subtitleOffsetMs = subtitleOffsetMs,
                     subtitleSizeDp = subtitleSizeDp,
-                    introSkipMs = introSkipMs,
-                    outroSkipMs = outroSkipMs,
-                    positionMs = playPosition,
-                    durationMs = playDuration,
                     screenLocked = screenLocked,
                     sleepTimerMin = sleepTimerMin,
                     isLive = isLive,
@@ -2114,16 +2180,6 @@ fun PlayerScreen(
                     },
                     onSubtitleOffset = { subtitleOffsetMs = it },
                     onSubtitleSize = { subtitleSizeDp = it },
-                    onIntroSkip = {
-                        introSkipMs = it
-                        skipPrefs.edit().putLong("introMs:$skipKey", it).apply()
-                        introAutoApplied = false
-                    },
-                    onOutroSkip = {
-                        outroSkipMs = it
-                        skipPrefs.edit().putLong("outroMs:$skipKey", it).apply()
-                        outroTriggered = false
-                    },
                     onScreenLock = { screenLocked = it },
                     onSleepTimer = { sleepTimerMin = it },
                     onPip = { context.findActivity()?.enterPipSafely() },
@@ -2419,18 +2475,7 @@ private fun readSkipMs(
     return value
 }
 
-/** FongMi 的 ±1s：自动态按 0 起算，减到 0 即“不跳过”。 */
-private fun stepSkipMs(valueMs: Long, deltaMs: Long): Long {
-    val base = if (valueMs < 0L) 0L else valueMs
-    return (base + deltaMs).coerceAtLeast(0L)
-}
-
-private fun skipValueText(valueMs: Long): String = when {
-    valueMs < 0L -> "自动"
-    valueMs == 0L -> "不跳过"
-    else -> formatSkipMillis(valueMs)
-}
-
+/** 毫秒 → `1:30` / `45s`。 */
 private fun formatSkipMillis(ms: Long): String {
     val total = (ms / 1000L).coerceAtLeast(0L)
     val m = total / 60
@@ -3083,6 +3128,12 @@ private fun PlayerControlBar(
     onSeekForward10: () -> Unit,
     onPrev: () -> Unit = {},
     onNext: () -> Unit = {},
+    introSkipMs: Long = SKIP_AUTO_MS,
+    outroSkipMs: Long = SKIP_AUTO_MS,
+    onSetIntroSkip: () -> Unit = {},
+    onResetIntroSkip: () -> Unit = {},
+    onSetOutroSkip: () -> Unit = {},
+    onResetOutroSkip: () -> Unit = {},
     onToggleSubtitles: (() -> Unit)? = null,
     onOpenEpisodes: (() -> Unit)? = null,
     onToggleFullscreen: (() -> Unit)? = null,
@@ -3112,6 +3163,12 @@ private fun PlayerControlBar(
             onSeekForward10 = onSeekForward10,
             onPrev = onPrev,
             onNext = onNext,
+            introSkipMs = introSkipMs,
+            outroSkipMs = outroSkipMs,
+            onSetIntroSkip = onSetIntroSkip,
+            onResetIntroSkip = onResetIntroSkip,
+            onSetOutroSkip = onSetOutroSkip,
+            onResetOutroSkip = onResetOutroSkip,
             onOpenEpisodes = onOpenEpisodes,
             onToggleFullscreen = onToggleFullscreen,
             onOpenSettings = onOpenSettings,
@@ -3344,6 +3401,12 @@ private fun FullscreenControlBar(
     onSeekForward10: () -> Unit,
     onPrev: () -> Unit,
     onNext: () -> Unit,
+    introSkipMs: Long = SKIP_AUTO_MS,
+    outroSkipMs: Long = SKIP_AUTO_MS,
+    onSetIntroSkip: () -> Unit = {},
+    onResetIntroSkip: () -> Unit = {},
+    onSetOutroSkip: () -> Unit = {},
+    onResetOutroSkip: () -> Unit = {},
     onOpenEpisodes: (() -> Unit)?,
     onToggleFullscreen: (() -> Unit)?,
     onOpenSettings: () -> Unit,
@@ -3542,6 +3605,22 @@ private fun FullscreenControlBar(
                     contentDesc = "快进10秒",
                     onClick = onSeekForward10,
                 )
+                if (!isLive && durationMs > 0) {
+                    Spacer(Modifier.width(10.dp))
+                    SkipPointButton(
+                        label = "片头",
+                        valueMs = introSkipMs,
+                        onClick = onSetIntroSkip,
+                        onLongClick = onResetIntroSkip,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    SkipPointButton(
+                        label = "片尾",
+                        valueMs = outroSkipMs,
+                        onClick = onSetOutroSkip,
+                        onLongClick = onResetOutroSkip,
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 onOpenEpisodes?.let { open ->
                     ControlCircularButton(
@@ -3566,6 +3645,56 @@ private fun FullscreenControlBar(
                 )
             }
         }
+    }
+}
+
+/**
+ * 控制栏片头 / 片尾按钮（对齐 FongMi）：
+ * 未设置显示「片头」「片尾」，设置后显示时长；
+ * 点击按当前位置记录，长按恢复自动跟随片源。
+ */
+@Composable
+private fun SkipPointButton(
+    label: String,
+    valueMs: Long,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        Modifier
+            .height(28.dp)
+            .clip(shape)
+            .background(
+                if (focused || pressed) {
+                    Color.White.copy(alpha = 0.22f)
+                } else {
+                    Color.White.copy(alpha = 0.1f)
+                },
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .pointerInput(valueMs) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        tryAwaitRelease()
+                        pressed = false
+                    },
+                    onTap = { onClick() },
+                    onLongPress = { onLongClick() },
+                )
+            }
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (valueMs > 0L) formatSkipMillis(valueMs) else label,
+            color = Color.White.copy(alpha = if (valueMs > 0L) 0.95f else 0.8f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 
@@ -3721,10 +3850,6 @@ private fun PlaybackSettingsSheet(
     strategyPref: String,
     subtitleOffsetMs: Int,
     subtitleSizeDp: Float,
-    introSkipMs: Long,
-    outroSkipMs: Long,
-    positionMs: Int,
-    durationMs: Int,
     screenLocked: Boolean,
     sleepTimerMin: Int,
     isLive: Boolean,
@@ -3745,8 +3870,6 @@ private fun PlaybackSettingsSheet(
     onStrategy: (String) -> Unit,
     onSubtitleOffset: (Int) -> Unit,
     onSubtitleSize: (Float) -> Unit,
-    onIntroSkip: (Long) -> Unit,
-    onOutroSkip: (Long) -> Unit,
     onScreenLock: (Boolean) -> Unit,
     onSleepTimer: (Int) -> Unit,
     onPip: () -> Unit,
@@ -3936,26 +4059,6 @@ private fun PlaybackSettingsSheet(
                 if (!isLive) {
                     SettingRow("自动连播", if (autoNext) "开" else "关", accent, onAutoNext)
                     SettingRow("预加载下一集", if (autoPreload) "开" else "关", accent, onAutoPreload)
-                    Spacer(Modifier.height(14.dp))
-                    SkipPointRow(
-                        label = "片头",
-                        valueMs = introSkipMs,
-                        positionMs = positionMs,
-                        durationMs = durationMs,
-                        isIntro = true,
-                        accent = accent,
-                        onChange = onIntroSkip,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    SkipPointRow(
-                        label = "片尾",
-                        valueMs = outroSkipMs,
-                        positionMs = positionMs,
-                        durationMs = durationMs,
-                        isIntro = false,
-                        accent = accent,
-                        onChange = onOutroSkip,
-                    )
                     Spacer(Modifier.height(8.dp))
                 }
                 if (audioCount > 1) {
@@ -4391,94 +4494,6 @@ private fun SettingRow(
         }
     }
 }
-
-/**
- * 片头 / 片尾设置（对齐 FongMi）：
- * - <0：自动跟随片源标记
- * - 0：不跳过
- * - >0：固定毫秒
- * 支持 ±1s 微调、用当前位置一键设定、恢复自动。
- */
-@Composable
-private fun SkipPointRow(
-    label: String,
-    valueMs: Long,
-    positionMs: Int,
-    durationMs: Int,
-    isIntro: Boolean,
-    accent: Color,
-    onChange: (Long) -> Unit,
-) {
-    val skin = LocalPlayerSkin.current
-    val duration = durationMs.toLong()
-    val position = positionMs.toLong()
-    val limit = opEdLimitMs(duration)
-    val canSet = duration > 0L && position > 0L &&
-        (if (isIntro) position <= limit else duration - position <= limit)
-
-    FieldLabel(label)
-    Spacer(Modifier.height(6.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = skipValueText(valueMs),
-            color = if (valueMs > 0L) accent else skin.muted,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.weight(1f))
-        MiniActionChip("−1s") { onChange(stepSkipMs(valueMs, -1000L)) }
-        Spacer(Modifier.width(6.dp))
-        MiniActionChip("+1s") { onChange(stepSkipMs(valueMs, 1000L)) }
-    }
-    Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        MiniActionChip(if (isIntro) "设为当前位置" else "设为片尾位置") {
-            if (canSet) onChange(if (isIntro) position else duration - position)
-        }
-        MiniActionChip("恢复自动") { onChange(SKIP_AUTO_MS) }
-    }
-    Spacer(Modifier.height(4.dp))
-    Text(
-        text = when {
-            valueMs < 0L -> "自动跟随片源标记跳过"
-            valueMs == 0L -> "不跳过"
-            !canSet -> "把进度停在${if (isIntro) "开头" else "结尾"} ${limit / 60000} 分钟内再设置"
-            else -> "按当前位置记录，下一集开始生效"
-        },
-        color = skin.muted,
-        fontSize = 11.sp,
-    )
-}
-
-/** 小号操作按钮：微调 / 用当前位置。 */
-@Composable
-private fun MiniActionChip(
-    text: String,
-    onClick: () -> Unit,
-) {
-    val skin = LocalPlayerSkin.current
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(8.dp)
-    Box(
-        Modifier
-            .clip(shape)
-            .background(if (focused) skin.surfaceAlt else skin.surface)
-            .then(if (focused) Modifier.border(1.dp, skin.line, shape) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            color = skin.text,
-            fontSize = 11.sp,
-            maxLines = 1,
-        )
-    }
-}
-
-/** 毫秒 → `1:30` / `45s`。 */
 
 /** 换源后在新源里定位同一集：同名 → 同集号 → 名称包含 → 原下标。 */
 private fun findEpisodeIndex(episodes: List<Episode>, wanted: String?, fallback: Int): Int {
