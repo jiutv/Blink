@@ -134,6 +134,14 @@ KEY_PASSWORD=****** \
 
 签名也可本地放置：`.key/blinkbox-release.jks` 与 `.key/keystore.properties`（已被 `.gitignore` 忽略，切勿提交）。CI 从仓库 Secrets 读取 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`，构建时解码为临时 keystore。
 
+### 单元测试
+
+```bash
+./gradlew :kernel:test :app:testDebugUnitTest
+```
+
+`:kernel` 是纯 JVM 测试；`:app` 中依赖 `android.net.Uri`/`org.json` 的规则（如 `VideoParseRuler`）由 Robolectric 提供实现，其余仍是普通 JUnit。
+
 ## 持续集成
 
 推送到 `main` 后 GitHub Actions（`.github/workflows/release.yml`）会自动：
