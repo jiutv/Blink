@@ -331,23 +331,6 @@ fun PlayerScreen(
     var pendingDecoderResumeMs by remember { mutableLongStateOf(0L) }
     var speed by remember { mutableFloatStateOf(1f) }
     var tempSpeedActive by remember { mutableStateOf(false) }
-    val startTempSpeed = {
-        tempSpeedActive = true
-        val boost = (speed * 2f).coerceAtMost(4f)
-        player.setPlaybackSpeed(boost)
-        markInteractive()
-        android.widget.Toast.makeText(
-            context,
-            "临时加速 ${if (boost == boost.toInt().toFloat()) boost.toInt() else boost}x  松手恢复",
-            android.widget.Toast.LENGTH_SHORT,
-        ).show()
-    }
-    val stopTempSpeed = {
-        if (tempSpeedActive) {
-            tempSpeedActive = false
-            player.setPlaybackSpeed(speed)
-        }
-    }
     var subtitles by remember { mutableStateOf(true) }
     var autoNext by remember { mutableStateOf(true) }
     var autoPreload by remember { mutableStateOf(true) }
@@ -589,6 +572,23 @@ fun PlayerScreen(
         ExoPlayer.Builder(context, factory)
             .setBandwidthMeter(bandwidthMeter)
             .build()
+    }
+    val startTempSpeed = {
+        tempSpeedActive = true
+        val boost = (speed * 2f).coerceAtMost(4f)
+        player.setPlaybackSpeed(boost)
+        markInteractive()
+        android.widget.Toast.makeText(
+            context,
+            "临时加速 ${if (boost == boost.toInt().toFloat()) boost.toInt() else boost}x  松手恢复",
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
+    }
+    val stopTempSpeed = {
+        if (tempSpeedActive) {
+            tempSpeedActive = false
+            player.setPlaybackSpeed(speed)
+        }
     }
     val groups = remember(episodes) { episodes.map { it.group }.distinct() }
     var groupIndex by remember(episodes) { mutableIntStateOf(0) }
@@ -3417,7 +3417,7 @@ private fun PlayerControlBar(
                 ControlCircularButton(
                     icon = if (subtitlesOn) Icons.Rounded.Subtitles else Icons.Rounded.Subtitles,
                     contentDesc = if (subtitlesOn) "关闭字幕" else "开启字幕",
-                    onClick = { touchControls(); onToggleSubtitles() },
+                    onClick = { onUserInteraction(); onToggleSubtitles() },
                     tint = if (subtitlesOn) Color.White else Color.White.copy(alpha = 0.5f),
                 )
                 Spacer(Modifier.width(6.dp))
@@ -3850,28 +3850,24 @@ private fun ControlCircularButton(
             .then(
                 if (enabled && (onLongClick != null || onRelease != null)) {
                     Modifier.pointerInput(stableKey) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                awaitEachGesture {
-                                    val down = awaitFirstDown(requireUnconsumed = false)
-                                    var longPressed = false
-                                    val longPressJob = onLongClick?.let { long ->
-                                        coroutineScope.launch {
-                                            delay(longPressTimeout)
-                                            longPressed = true
-                                            long()
-                                        }
-                                    }
-                                    var up = false
-                                    while (!up) {
-                                        val ev = awaitPointerEvent()
-                                        if (ev.changes.any { it.id == down.id && !it.pressed }) up = true
-                                    }
-                                    longPressJob?.cancel()
-                                    if (!longPressed) onClick()
-                                    onRelease?.invoke()
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            var longPressed = false
+                            val longPressJob = onLongClick?.let { long ->
+                                coroutineScope.launch {
+                                    delay(longPressTimeout)
+                                    longPressed = true
+                                    long()
                                 }
                             }
+                            var up = false
+                            while (!up) {
+                                val ev = awaitPointerEvent()
+                                if (ev.changes.any { it.id == down.id && !it.pressed }) up = true
+                            }
+                            longPressJob?.cancel()
+                            if (!longPressed) onClick()
+                            onRelease?.invoke()
                         }
                     }
                 } else if (enabled) {
