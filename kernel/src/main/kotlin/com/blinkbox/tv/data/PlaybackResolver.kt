@@ -18,17 +18,18 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import android.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 播放地址决策：Spider 站点交给独立进程，普通站点直链优先，
  * 其余解析接口（JSON / WebView）并发竞速，先成功的先播。
+ *
+ * 依赖 Android 的能力通过 [PlaybackPlatform] 注入，便于在纯 JVM 上测试。
  */
 class PlaybackResolver(
     private val api: TvBoxApi,
-    private val spider: SpiderRepository,
+    private val platform: PlaybackPlatform,
 ) {
 
     private companion object {
@@ -50,8 +51,8 @@ class PlaybackResolver(
         )
         val purified = if (filterAds) {
             try {
-                M3u8Purify.wrap(api, spider, withGlobal)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                platform.purify(withGlobal)
+            } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (ignored: Throwable) {
                 withGlobal
@@ -72,7 +73,7 @@ class PlaybackResolver(
         val jarSite = site?.takeIf { it.isSpider && !it.isJsSource }
 
         if (site?.isSpider == true) {
-            val spiderResult = spider.player(site, episode, flags)
+            val spiderResult = platform.player(site, episode, flags)
             if (spiderResult.isSuccess) return spiderResult
             val error = spiderResult.exceptionOrNull()
             if (error is WebParseRequired) {
@@ -86,7 +87,7 @@ class PlaybackResolver(
                     if (viaParse.isSuccess) return viaParse
                 }
                 // 普通 parse=1：地址是解析页，用 WebView 嗅探真实播放地址
-                val web = WebParse.resolve(
+                val web = platform.webParse(
                     error.url,
                     listOf(error.url),
                     headers,
@@ -122,7 +123,7 @@ class PlaybackResolver(
         val raw = episode.url.trim()
         val (playUrl, pushHeaders) = extractPush(raw, site?.headers.orEmpty())
         val proxied = playUrl.startsWith("proxy://")
-        val direct = com.github.catvod.Proxy.normalize(playUrl)
+        val direct = platform.normalizeUrl(playUrl)
         if (direct.isBlank()) return Result.failure(IllegalArgumentException("播放地址为空"))
         val baseHeaders = ConfigHeaders.merged(pushHeaders)
         if (proxied || looksDirect(direct)) {
@@ -209,7 +210,7 @@ class PlaybackResolver(
             val jxs = usable.filter { it.type == 1 }.associate { it.name to extUrl(it) }
             for (parse in extParsers) {
                 channels += ParseChannel(parse.flags) {
-                    spider.jsonExt(jarSite, parse.url, jxs, videoUrl)
+                    platform.jsonExt(jarSite, parse.url, jxs, videoUrl)
                         .mapCatching { parseJarResult(it, baseHeaders) }
                 }
             }
@@ -219,7 +220,7 @@ class PlaybackResolver(
             val jxs = usable.associate { it.name to mixMap(it) }
             for (parse in mixParsers) {
                 channels += ParseChannel(parse.flags) {
-                    spider.jsonExtMix(
+                    platform.jsonExtMix(
                         jarSite,
                         group,
                         parse.url,
@@ -234,7 +235,7 @@ class PlaybackResolver(
             // 多个网页接口聚合到同一个隐藏 WebView 的 iframe 里并发加载
             channels += ParseChannel(emptyList()) {
                 val target = webParsers.filter { matchesFlag(it, group) }.ifEmpty { webParsers }
-                WebParse.resolve(videoUrl, target.map { webParseUrl(it, videoUrl) }, baseHeaders)
+                platform.webParse(videoUrl, target.map { webParseUrl(it, videoUrl) }, baseHeaders)
             }
         }
         return channels
@@ -250,7 +251,7 @@ class PlaybackResolver(
         val error = result.exceptionOrNull()
         return if (error is WebParseRequired) {
             // 解析接口返回 {"parse":1,"url":...}，这条线路继续用 WebView 嗅探
-            WebParse.resolve(
+            platform.webParse(
                 videoUrl,
                 listOf(error.url),
                 baseHeaders + error.headers,
@@ -305,13 +306,13 @@ class PlaybackResolver(
             )
             if (parsed.isSuccess) return parsed
             // 配置里没有可用解析接口时，退回 WebView 嗅探原始页面
-            val web = WebParse.resolve(
+            val web = platform.webParse(
                 error.videoUrl, listOf(error.videoUrl), baseHeaders, error.userAgent,
             )
             return if (web.isSuccess) web else parsed
         }
         // playUrl 是自定义网页解析入口：解析入口 + 视频地址
-        return WebParse.resolve(
+        return platform.webParse(
             error.videoUrl,
             listOf(playUrl + error.videoUrl),
             baseHeaders,
@@ -381,72 +382,6 @@ class PlaybackResolver(
     private fun matchesFlag(parse: ParseConfig, flag: String): Boolean =
         parse.flags.isEmpty() || (flag.isNotBlank() && parse.flags.any { it.equals(flag, true) })
 
-    /**
-     * TVBox 的推送链接：`push://<真实地址>`；
-     * 部分配置还会把请求头编码在 `@Headers=<urlencoded json>@` 里。
-     */
-    private fun extractPush(
-        raw: String,
-        base: Map<String, String>,
-    ): Pair<String, Map<String, String>> {
-        var url = raw
-        val headers = LinkedHashMap(base)
-        val marker = "@Headers="
-        val start = url.indexOf(marker)
-        if (start >= 0) {
-            val valueStart = start + marker.length
-            val end = url.indexOf('@', valueStart)
-            if (end > valueStart) {
-                val text = runCatching {
-                    java.net.URLDecoder.decode(url.substring(valueStart, end), "UTF-8")
-                }.getOrNull()
-                runCatching {
-                    Json.parseToJsonElement(text.orEmpty()).jsonObject
-                }.getOrNull()?.forEach { (name, value) ->
-                    val content = (value as? JsonPrimitive)?.content
-                    if (name.isNotBlank() && !content.isNullOrBlank()) headers[name] = content
-                }
-                url = url.substring(0, start) + url.substring(end + 1)
-            }
-        }
-        if (url.startsWith("push://", ignoreCase = true)) {
-            url = url.substring("push://".length)
-        }
-        return url to headers
-    }
-
-    private fun webParseUrl(parse: ParseConfig, videoUrl: String): String {
-        val encoded = java.net.URLEncoder.encode(videoUrl, "UTF-8")
-        return if (parse.url.contains("{url}")) {
-            parse.url.replace("{url}", encoded)
-        } else {
-            parse.url + encoded
-        }
-    }
-
-    /**
-     * FongMi Parse.extUrl()：type 1 的 ext 以 `cat_ext=<base64url>` 注入到 query。
-     */
-    private fun extUrl(parse: ParseConfig): String {
-        val ext = parse.ext?.takeIf { it.isNotBlank() && it != "{}" && it != "null" }
-            ?: return parse.url
-        val index = parse.url.indexOf('?')
-        if (index < 0) return parse.url
-        val encoded = Base64.encodeToString(
-            ext.toByteArray(Charsets.UTF_8),
-            Base64.URL_SAFE or Base64.NO_WRAP,
-        )
-        return parse.url.substring(0, index + 1) + "cat_ext=" + encoded +
-            "&" + parse.url.substring(index + 1)
-    }
-
-    /** FongMi Parse.mixMap()：解析接口的 type/ext/url 描述。 */
-    private fun mixMap(parse: ParseConfig): Map<String, String> = linkedMapOf(
-        "type" to parse.type.toString(),
-        "ext" to (parse.ext ?: "{}"),
-        "url" to parse.url,
-    )
-
     /** 把 JAR jsonExt/jsonMix 返回的 JSON 转成播放源。 */
     private suspend fun parseJarResult(
         raw: String,
@@ -469,7 +404,7 @@ class PlaybackResolver(
                 ?.content?.trim()?.toIntOrNull()
             ?: 0
         if (parse == 1 || needsParse) {
-            return WebParse.resolve(fixed, listOf(fixed), headers).getOrThrow()
+            return platform.webParse(fixed, listOf(fixed), headers).getOrThrow()
         }
         return PlaybackSource(
             url = fixed,
@@ -479,40 +414,6 @@ class PlaybackResolver(
             timeshift = root.toPlaybackTimeshift(),
             skips = parsePlaybackSkips(root["skips"]),
         )
-    }
-
-    private fun JsonObject.jarUrl(): String? {
-        val direct = (this["url"] as? JsonPrimitive)?.content?.trim()
-        if (!direct.isNullOrBlank() && direct != "null") return direct
-        return ((this["data"] as? JsonObject)?.get("url") as? JsonPrimitive)
-            ?.content?.trim()?.takeIf { it.isNotBlank() }
-    }
-
-    private fun JsonObject.jarHeaders(): Map<String, String> {
-        val obj = (this["header"] ?: this["headers"]) as? JsonObject ?: return emptyMap()
-        return buildMap {
-            obj.forEach { (name, value) ->
-                val text = (value as? JsonPrimitive)?.content ?: return@forEach
-                if (name.isBlank() || text.isBlank()) return@forEach
-                if (name.contains('\n') || name.contains('\r')) return@forEach
-                if (text.contains('\n') || text.contains('\r')) return@forEach
-                put(name, text)
-            }
-        }
-    }
-
-    private fun looksDirect(url: String): Boolean {
-        val path = url.substringBefore('?').substringBefore('#').lowercase()
-        return path.endsWith(".m3u8") ||
-            path.endsWith(".mp4") ||
-            path.endsWith(".flv") ||
-            path.endsWith(".mkv") ||
-            path.endsWith(".ts") ||
-            path.endsWith(".mpd") ||
-            url.startsWith("rtmp://") ||
-            url.startsWith("rtsp://") ||
-            url.startsWith("udp://") ||
-            url.startsWith("rtp://")
     }
 }
 

@@ -3,6 +3,7 @@ package com.blinkbox.tv
 import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import com.blinkbox.tv.data.AppPlaybackPlatform
 import com.blinkbox.tv.data.AppRepository
 import com.blinkbox.tv.data.BackupRepository
 import com.blinkbox.tv.data.ConfigRepository
@@ -28,7 +29,9 @@ class BlinkBoxApp : Application(), ImageLoaderFactory {
     val searchRepository: SearchRepository by lazy { SearchRepository(api, healthStore, spiderRepository) }
     val configRepository: ConfigRepository by lazy { ConfigRepository(this, api) }
     val liveRepository: LiveRepository by lazy { LiveRepository(api, spiderRepository) }
-    val playbackResolver: PlaybackResolver by lazy { PlaybackResolver(api, spiderRepository) }
+    val playbackResolver: PlaybackResolver by lazy {
+        PlaybackResolver(api, AppPlaybackPlatform(api, spiderRepository))
+    }
     val backupRepository: BackupRepository by lazy { BackupRepository(this, repository) }
 
     /**
