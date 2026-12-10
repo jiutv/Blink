@@ -9,6 +9,8 @@ import com.blinkbox.tv.model.PlaybackKind
 import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.SiteConfig
 import com.blinkbox.tv.model.TvBoxConfig
+import com.blinkbox.tv.model.jsonHeaders
+import com.blinkbox.tv.model.jsonStr
 import com.blinkbox.tv.model.parsePlaybackSkips
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -260,14 +262,14 @@ class TvBoxApi(
         val root = parseJsonObject(body)
         val data = root["data"] as? JsonObject
         val needsWeb = intOf(root["parse"]) == 1 || intOf(data?.get("parse")) == 1
-        val headers = root.headerMap() + parse.headers +
+        val headers = root.jsonHeaders() + parse.headers +
             root.uaHeader() + root.refererHeader()
         if (needsWeb) {
-            val webUrl = root.str("url") ?: data?.str("url") ?: error("解析结果缺少网页地址")
+            val webUrl = root.jsonStr("url") ?: data?.jsonStr("url") ?: error("解析结果缺少网页地址")
             throw WebParseRequired(
                 url = normalizePlayUrl(webUrl),
                 headers = headers,
-                userAgent = root.str("ua"),
+                userAgent = root.jsonStr("ua"),
             )
         }
         val url = root.playUrl() ?: data?.playUrl() ?: error("解析结果缺少播放地址")

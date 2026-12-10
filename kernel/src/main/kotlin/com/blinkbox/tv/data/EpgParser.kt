@@ -1,6 +1,7 @@
 package com.blinkbox.tv.data
 
 import com.blinkbox.tv.model.EpgProgram
+import com.blinkbox.tv.model.jsonStr
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -36,25 +37,20 @@ object EpgParser {
     fun parseJson(text: String, channelKey: String, date: String): Map<String, List<EpgProgram>> {
         val root = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
             ?: return emptyMap()
-        val channel = root.str("channel_name", "channelName", "channel") ?: channelKey
-        val day = root.str("date") ?: date
+        val channel = root.jsonStr("channel_name", "channelName", "channel") ?: channelKey
+        val day = root.jsonStr("date") ?: date
         val array = (root["epgs"] ?: root["programs"] ?: root["list"])?.jsonArray
             ?: return emptyMap()
         val programs = array.mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
-            val title = obj.str("title", "name") ?: return@mapNotNull null
-            val start = parseStart(day, obj.str("start", "start_time", "startTime").orEmpty())
-            var end = parseStart(day, obj.str("end", "stop", "end_time", "endTime").orEmpty())
+            val title = obj.jsonStr("title", "name") ?: return@mapNotNull null
+            val start = parseStart(day, obj.jsonStr("start", "start_time", "startTime").orEmpty())
+            var end = parseStart(day, obj.jsonStr("end", "stop", "end_time", "endTime").orEmpty())
             if (start <= 0L) return@mapNotNull null
             if (end <= start) end = start + 30 * 60_000L
             EpgProgram(channel, title, start, end)
         }.sortedBy { it.startMs }
         return if (programs.isEmpty()) emptyMap() else mapOf(channel to programs)
-    }
-
-    private fun JsonObject.str(vararg keys: String): String? = keys.firstNotNullOfOrNull { key ->
-        (this[key] as? JsonPrimitive)?.content
-            ?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
     }
 
     private fun parseStart(day: String, raw: String): Long {

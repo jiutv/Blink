@@ -9,6 +9,9 @@ import com.blinkbox.tv.model.HomeFeed
 import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.model.SiteConfig
+import com.blinkbox.tv.model.jsonArray
+import com.blinkbox.tv.model.jsonHeaders
+import com.blinkbox.tv.model.jsonStr
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -20,15 +23,15 @@ fun spiderRoot(raw: String): JsonObject = tvBoxJson.parseToJsonElement(raw).json
 
 fun parseSpiderHome(site: SiteConfig, raw: String, vodRaw: String?): HomeFeed {
     val root = spiderRoot(raw)
-    val categories = root.spiderArray("class").orEmpty().mapNotNull { element ->
+    val categories = root.jsonArray("class").orEmpty().mapNotNull { element ->
         val obj = element as? JsonObject ?: return@mapNotNull null
-        val id = obj.spiderStr("type_id", "typeId") ?: return@mapNotNull null
-        Category(id, obj.spiderStr("type_name", "typeName") ?: id, parseSpiderFilters(root, id))
+        val id = obj.jsonStr("type_id", "typeId") ?: return@mapNotNull null
+        Category(id, obj.jsonStr("type_name", "typeName") ?: id, parseSpiderFilters(root, id))
     }
-    val homeItems = root.spiderArray("list").orEmpty().mapNotNull { it.toSpiderItem(site) }
+    val homeItems = root.jsonArray("list").orEmpty().mapNotNull { it.toSpiderItem(site) }
     val vodItems = vodRaw?.let { homeRaw ->
         runCatching {
-            spiderRoot(homeRaw).spiderArray("list").orEmpty().mapNotNull { it.toSpiderItem(site) }
+            spiderRoot(homeRaw).jsonArray("list").orEmpty().mapNotNull { it.toSpiderItem(site) }
         }.getOrDefault(emptyList())
     }.orEmpty()
     val items = (homeItems + vodItems).distinctBy { it.id }
@@ -45,9 +48,9 @@ fun parseSpiderHome(site: SiteConfig, raw: String, vodRaw: String?): HomeFeed {
 
 internal fun parseSpiderFilters(root: JsonObject, typeId: String): List<FilterGroup> {
     // 标准 TVBox 把 filters 挂在 class[].filters；少数源用根级 filters 映射。
-    val element = root["filters"] ?: root.spiderArray("class").orEmpty()
+    val element = root["filters"] ?: root.jsonArray("class").orEmpty()
         .filterIsInstance<JsonObject>()
-        .firstOrNull { it.spiderStr("type_id") == typeId }
+        .firstOrNull { it.jsonStr("type_id") == typeId }
         ?.get("filters")
         ?: return emptyList()
     val groups = when (element) {
@@ -61,12 +64,12 @@ internal fun parseSpiderFilters(root: JsonObject, typeId: String): List<FilterGr
     }
     return groups.mapNotNull { group ->
         val obj = group as? JsonObject ?: return@mapNotNull null
-        val key = obj.spiderStr("key") ?: return@mapNotNull null
-        val name = obj.spiderStr("name") ?: key
-        val values = obj.spiderArray("value").orEmpty().mapNotNull { item ->
+        val key = obj.jsonStr("key") ?: return@mapNotNull null
+        val name = obj.jsonStr("name") ?: key
+        val values = obj.jsonArray("value").orEmpty().mapNotNull { item ->
             val valueObj = item as? JsonObject ?: return@mapNotNull null
-            val valueName = valueObj.spiderStr("n", "name") ?: return@mapNotNull null
-            FilterValue(valueName, valueObj.spiderStr("v", "value") ?: "")
+            val valueName = valueObj.jsonStr("n", "name") ?: return@mapNotNull null
+            FilterValue(valueName, valueObj.jsonStr("v", "value") ?: "")
         }
         if (values.isEmpty()) null else FilterGroup(key, name, values)
     }
@@ -74,16 +77,16 @@ internal fun parseSpiderFilters(root: JsonObject, typeId: String): List<FilterGr
 
 fun parseSpiderDetail(site: SiteConfig, raw: String, fallbackId: String): MediaDetail {
     val root = spiderRoot(raw)
-    val obj = root.spiderArray("list").orEmpty().firstOrNull() as? JsonObject
+    val obj = root.jsonArray("list").orEmpty().firstOrNull() as? JsonObject
         ?: error("Spider 详情为空")
     val item = obj.toSpiderItem(site) ?: MediaItem(
         id = fallbackId,
-        name = obj.spiderStr("vod_name", "name") ?: fallbackId,
+        name = obj.jsonStr("vod_name", "name") ?: fallbackId,
         siteKey = site.key,
         siteName = site.name,
     )
-    val playFrom = obj.spiderStr("vod_play_from")?.split("$$$").orEmpty()
-    val playUrl = obj.spiderStr("vod_play_url")?.split("$$$").orEmpty()
+    val playFrom = obj.jsonStr("vod_play_from")?.split("$$$").orEmpty()
+    val playUrl = obj.jsonStr("vod_play_url")?.split("$$$").orEmpty()
     val groups = mutableListOf<String>()
     val episodes = mutableListOf<Episode>()
     playUrl.forEachIndexed { index, block ->
@@ -107,9 +110,9 @@ fun parseSpiderDetail(site: SiteConfig, raw: String, fallbackId: String): MediaD
     }
     return MediaDetail(
         item = item,
-        content = obj.spiderStr("vod_content")?.replace(Regex("<[^>]+>"), ""),
-        director = obj.spiderStr("vod_director"),
-        actors = obj.spiderStr("vod_actor"),
+        content = obj.jsonStr("vod_content")?.replace(Regex("<[^>]+>"), ""),
+        director = obj.jsonStr("vod_director"),
+        actors = obj.jsonStr("vod_actor"),
         playGroups = groups.distinct(),
         episodes = episodes,
     )
@@ -117,25 +120,25 @@ fun parseSpiderDetail(site: SiteConfig, raw: String, fallbackId: String): MediaD
 
 fun JsonElement.toSpiderItem(site: SiteConfig): MediaItem? {
     val obj = this as? JsonObject ?: return null
-    val id = obj.spiderStr("vod_id", "id", "vodId") ?: return null
-    val name = obj.spiderStr("vod_name", "name") ?: return null
+    val id = obj.jsonStr("vod_id", "id", "vodId") ?: return null
+    val name = obj.jsonStr("vod_name", "name") ?: return null
     return MediaItem(
         id = id,
         name = name,
         siteKey = site.key,
         siteName = site.name,
-        poster = obj.spiderStr(
+        poster = obj.jsonStr(
             "vod_pic", "pic", "vodPic",
             "vod_pic_url", "vodPicUrl",
             "vod_image", "vodImg",
             "vod_pic_thumb", "vodPicThumb",
             "vod_pic_m", "vodPicM",
         )?.normalizeSpiderImage(site.api),
-        remarks = obj.spiderStr("vod_remarks", "remarks"),
-        year = obj.spiderStr("vod_year", "year"),
-        area = obj.spiderStr("vod_area", "area"),
-        typeName = obj.spiderStr("type_name", "typeName"),
-        score = obj.spiderStr("vod_score", "score"),
+        remarks = obj.jsonStr("vod_remarks", "remarks"),
+        year = obj.jsonStr("vod_year", "year"),
+        area = obj.jsonStr("vod_area", "area"),
+        typeName = obj.jsonStr("type_name", "typeName"),
+        score = obj.jsonStr("vod_score", "score"),
         artSeed = (name.hashCode() and 0x7fffffff) % 97,
     )
 }
@@ -173,24 +176,3 @@ private val INVALID_PIC_PLACEHOLDERS = setOf(
     "null", "none", "无", "暂无", "/", "http://", "https://",
     "http://null", "https://null",
 )
-
-fun JsonObject.spiderArray(key: String): JsonArray? = this[key] as? JsonArray
-
-internal fun JsonObject.spiderObj(key: String): JsonObject? = this[key] as? JsonObject
-
-internal fun JsonObject.spiderStr(vararg keys: String): String? = keys.firstNotNullOfOrNull { key ->
-    val value = this[key] as? JsonPrimitive ?: return@firstNotNullOfOrNull null
-    value.content.takeIf { it.isNotBlank() && !it.equals("null", true) }
-}
-
-internal fun JsonObject.spiderInt(key: String): Int =
-    (this[key] as? JsonPrimitive)?.content?.trim()?.toIntOrNull() ?: 0
-
-internal fun JsonObject.spiderHeaders(): Map<String, String> {
-    val out = LinkedHashMap<String, String>(size)
-    forEach { (key, value) ->
-        val text = (value as? JsonPrimitive)?.content ?: return@forEach
-        if (key.isNotBlank() && text.isNotBlank()) out[key] = text
-    }
-    return out
-}

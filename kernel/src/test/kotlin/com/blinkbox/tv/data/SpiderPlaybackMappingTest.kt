@@ -111,6 +111,32 @@ class SpiderPlaybackMappingTest {
     }
 
     @Test
+    fun `video scheme forces web parse`() {
+        try {
+            map("""{"url": "video://https://site.example.com/page"}""")
+            fail("应当抛出 WebParseRequired")
+        } catch (expected: WebParseRequired) {
+            assertEquals("https://site.example.com/page", expected.url)
+        }
+    }
+
+    @Test
+    fun `protocol relative url is completed`() {
+        val source = map("""{"url": "//cdn.example.com/a.m3u8"}""")
+
+        assertEquals("https://cdn.example.com/a.m3u8", source.url)
+    }
+
+    @Test
+    fun `m3u8 detection ignores query and fragment`() {
+        assertEquals(true, isM3u8Url("https://a.example.com/b.m3u8?x=1"))
+        assertEquals(true, isM3u8Url("https://a.example.com/b.m3u#t=1"))
+        assertEquals(true, isM3u8Url("https://a.example.com/b.m3u"))
+        assertEquals(false, isM3u8Url("https://a.example.com/b.mp4"))
+        assertEquals(false, isM3u8Url(null))
+    }
+
+    @Test
     fun `danmaku and skips are mapped`() {
         val source = map(
             """

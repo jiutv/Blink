@@ -7,6 +7,10 @@ import com.blinkbox.tv.model.ParseConfig
 import com.blinkbox.tv.model.ProxyRule
 import com.blinkbox.tv.model.SiteConfig
 import com.blinkbox.tv.model.TvBoxConfig
+import com.blinkbox.tv.model.jsonArray
+import com.blinkbox.tv.model.jsonHeaders
+import com.blinkbox.tv.model.jsonInt
+import com.blinkbox.tv.model.jsonStr
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -41,7 +45,7 @@ object ConfigParser {
         val warnings = mutableListOf<String>()
         val root = parseRoot(fixContentPath(sourceUrl, raw))
 
-        val message = root.string("msg")
+        val message = root.jsonStr("msg")
         if (!message.isNullOrBlank()) throw IllegalArgumentException(message)
 
         val depots = parseDepots(root)
@@ -54,7 +58,7 @@ object ConfigParser {
         }
 
         val sites = parseSites(root, sourceUrl, warnings)
-        val globalSpider = root.string("spider")?.let { resolveUrl(sourceUrl, it) }
+        val globalSpider = root.jsonStr("spider")?.let { resolveUrl(sourceUrl, it) }
         val lives = parseLives(root, sourceUrl, globalSpider, warnings)
         val parses = parseParses(root, sourceUrl)
 
@@ -64,11 +68,11 @@ object ConfigParser {
 
         return TvBoxConfig(
             spider = globalSpider,
-            wallpaper = root.string("wallpaper", "wallPaper", "wallpaperUrl", "wallPaperUrl")
+            wallpaper = root.jsonStr("wallpaper", "wallPaper", "wallpaperUrl", "wallPaperUrl")
                 ?.let { resolveUrl(sourceUrl, it) },
-            logo = root.string("logo"),
-            notice = root.string("notice"),
-            danmaku = root.string("danmaku", "danmakuUrl")
+            logo = root.jsonStr("logo"),
+            notice = root.jsonStr("notice"),
+            danmaku = root.jsonStr("danmaku", "danmakuUrl")
                 ?.trim()
                 // 配置里的 danmaku 也可能是布尔开关，只有 http(s) 地址才当模板
                 ?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) },
@@ -78,7 +82,7 @@ object ConfigParser {
             flags = root.stringList("flags"),
             hosts = root.stringList("hosts"),
             ads = root.stringList("ads"),
-            rules = root.array("rules")?.mapNotNull { element ->
+            rules = root.jsonArray("rules")?.mapNotNull { element ->
                 when (element) {
                     is JsonPrimitive -> element.content.takeIf { it.isNotBlank() }
                     else -> element.toString()
@@ -86,7 +90,7 @@ object ConfigParser {
             }.orEmpty(),
             doh = root.dohList(),
             proxy = root.proxyRules(),
-            headers = root.headers("headers", "header"),
+            headers = root.jsonHeaders("headers", "header"),
             warnings = warnings,
             sourceUrl = sourceUrl,
         )
@@ -183,9 +187,9 @@ object ConfigParser {
                 is JsonPrimitive -> element.content.takeIf { it.isNotBlank() }
                     ?.let { ConfigLine(name = it, url = it) }
                 is JsonObject -> {
-                    val url = element.string("url", "api")?.takeIf { it.isNotBlank() }
+                    val url = element.jsonStr("url", "api")?.takeIf { it.isNotBlank() }
                         ?: return@mapNotNull null
-                    ConfigLine(name = element.string("name")?.takeIf { it.isNotBlank() } ?: url, url = url)
+                    ConfigLine(name = element.jsonStr("name")?.takeIf { it.isNotBlank() } ?: url, url = url)
                 }
                 else -> null
             }
@@ -197,39 +201,39 @@ object ConfigParser {
         sourceUrl: String?,
         warnings: MutableList<String>,
     ): List<SiteConfig> {
-        val array = root.array("sites") ?: return emptyList()
+        val array = root.jsonArray("sites") ?: return emptyList()
         var skipped = 0
         val sites = array.mapNotNull { element ->
             val obj = element as? JsonObject ?: run {
                 skipped++
                 return@mapNotNull null
             }
-            val api = obj.string("api")?.trim().orEmpty()
+            val api = obj.jsonStr("api")?.trim().orEmpty()
             if (api.isBlank()) {
                 skipped++
                 return@mapNotNull null
             }
-            val key = obj.string("key")?.trim()?.takeIf { it.isNotBlank() }
+            val key = obj.jsonStr("key")?.trim()?.takeIf { it.isNotBlank() }
                 ?: api.hashCode().toString()
-            val name = obj.string("name")?.trim()?.takeIf { it.isNotBlank() } ?: key
+            val name = obj.jsonStr("name")?.trim()?.takeIf { it.isNotBlank() } ?: key
             SiteConfig(
                 key = key,
                 name = name,
-                type = obj.int("type") ?: 0,
+                type = obj.jsonInt("type") ?: 0,
                 api = resolveUrl(sourceUrl, api),
                 searchable = obj.bool("searchable", true),
                 quickSearch = obj.bool("quickSearch", false),
                 filter = obj.bool("filter", obj.bool("filterable", false)),
                 ext = obj.raw("ext", "extend"),
-                jar = obj.string("jar")?.let { resolveUrl(sourceUrl, it) },
-                logo = obj.string("logo", "icon"),
-                note = obj.string("note"),
-                playerType = obj.int("playerType") ?: 0,
+                jar = obj.jsonStr("jar")?.let { resolveUrl(sourceUrl, it) },
+                logo = obj.jsonStr("logo", "icon"),
+                note = obj.jsonStr("note"),
+                playerType = obj.jsonInt("playerType") ?: 0,
                 categories = obj.stringList("categories", "cate"),
-                headers = obj.headers("header", "headers"),
-                style = obj.string("style"),
+                headers = obj.jsonHeaders("header", "headers"),
+                style = obj.jsonStr("style"),
                 hide = obj.bool("hide", false),
-                timeout = obj.int("timeout") ?: 0,
+                timeout = obj.jsonInt("timeout") ?: 0,
                 changeable = obj.bool("changeable", true),
                 danmaku = obj.bool("danmaku", true),
             )
@@ -259,15 +263,15 @@ object ConfigParser {
                 skipped++
                 return@mapNotNull null
             }
-            val name = obj.string("name", "group") ?: "直播"
-            val epg = obj.string("epg", "epgUrl")?.let { resolveUrl(sourceUrl, it) }
-            val ua = obj.string("ua", "userAgent")
-            val headers = obj.headers("header", "headers")
-            val liveUrl = obj.string("url")?.let { resolveUrl(sourceUrl, it) }
-            val spiderApi = obj.string("api")?.let { resolveUrl(sourceUrl, it) }
-            val spiderJar = obj.string("jar")?.let { resolveUrl(sourceUrl, it) } ?: globalSpider
+            val name = obj.jsonStr("name", "group") ?: "直播"
+            val epg = obj.jsonStr("epg", "epgUrl")?.let { resolveUrl(sourceUrl, it) }
+            val ua = obj.jsonStr("ua", "userAgent")
+            val headers = obj.jsonHeaders("header", "headers")
+            val liveUrl = obj.jsonStr("url")?.let { resolveUrl(sourceUrl, it) }
+            val spiderApi = obj.jsonStr("api")?.let { resolveUrl(sourceUrl, it) }
+            val spiderJar = obj.jsonStr("jar")?.let { resolveUrl(sourceUrl, it) } ?: globalSpider
             val spiderExt = obj.raw("ext", "extend")
-            val channels = obj.array("channels")
+            val channels = obj.jsonArray("channels")
                 ?.mapNotNull { it.asChannel(name) }
                 .orEmpty()
 
@@ -284,7 +288,7 @@ object ConfigParser {
                             LiveChannel(
                                 name = name,
                                 url = liveUrl,
-                                logo = obj.string("logo", "icon"),
+                                logo = obj.jsonStr("logo", "icon"),
                                 group = name,
                                 artSeed = name.hashCode().and(0x7fffffff) % 97,
                             ),
@@ -315,18 +319,18 @@ object ConfigParser {
     }
 
     private fun parseParses(root: JsonObject, sourceUrl: String?): List<ParseConfig> {
-        val array = root.array("parses") ?: return emptyList()
+        val array = root.jsonArray("parses") ?: return emptyList()
         return array.mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
-            val url = obj.string("url")?.trim().orEmpty()
+            val url = obj.jsonStr("url")?.trim().orEmpty()
             if (url.isBlank()) return@mapNotNull null
             val ext = obj["ext"] as? JsonObject
             ParseConfig(
-                name = obj.string("name")?.takeIf { it.isNotBlank() } ?: url,
-                type = obj.int("type") ?: 0,
+                name = obj.jsonStr("name")?.takeIf { it.isNotBlank() } ?: url,
+                type = obj.jsonInt("type") ?: 0,
                 url = resolveUrl(sourceUrl, url),
                 ext = obj.raw("ext", "extend"),
-                headers = obj.headers("header", "headers"),
+                headers = obj.jsonHeaders("header", "headers"),
                 flags = obj.stringList("flag", "flags")
                     .ifEmpty { ext?.stringList("flag", "flags").orEmpty() },
             )
@@ -340,11 +344,6 @@ object ConfigParser {
             this[key]?.takeIf { it !is JsonNull }
         }
 
-    private fun JsonObject.string(vararg keys: String): String? {
-        val value = element(*keys) as? JsonPrimitive ?: return null
-        return value.content.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
-    }
-
     private fun JsonObject.raw(vararg keys: String): String? {
         val value = element(*keys) ?: return null
         return when (value) {
@@ -353,11 +352,6 @@ object ConfigParser {
             }
             else -> value.toString()
         }
-    }
-
-    private fun JsonObject.int(vararg keys: String): Int? {
-        val value = element(*keys) as? JsonPrimitive ?: return null
-        return value.intOrNull ?: value.content.toIntOrNull()
     }
 
     private fun JsonObject.bool(key: String, default: Boolean): Boolean {
@@ -370,14 +364,12 @@ object ConfigParser {
             }
     }
 
-    private fun JsonObject.array(key: String): JsonArray? = element(key) as? JsonArray
-
     private fun JsonObject.stringList(vararg keys: String): List<String> {
         val array = element(*keys) as? JsonArray ?: return emptyList()
         return array.mapNotNull { element ->
             when (element) {
                 is JsonPrimitive -> element.content.takeIf { it.isNotBlank() }
-                is JsonObject -> element.string("name", "key", "id")
+                is JsonObject -> element.jsonStr("name", "key", "id")
                 else -> null
             }
         }
@@ -389,7 +381,7 @@ object ConfigParser {
         return array.mapNotNull { element ->
             when (element) {
                 is JsonPrimitive -> element.content.takeIf { it.isNotBlank() }
-                is JsonObject -> element.string("url", "api")
+                is JsonObject -> element.jsonStr("url", "api")
                 else -> null
             }
         }.filter { it.startsWith("http://") || it.startsWith("https://") }
@@ -402,16 +394,16 @@ object ConfigParser {
         return array.mapNotNull { element ->
             when (element) {
                 is JsonObject -> {
-                    val hosts = element.array("hosts")?.mapNotNull {
+                    val hosts = element.jsonArray("hosts")?.mapNotNull {
                         (it as? JsonPrimitive)?.content?.takeIf { text -> text.isNotBlank() }
                     }.orEmpty()
-                    val urls = element.array("urls")?.mapNotNull {
+                    val urls = element.jsonArray("urls")?.mapNotNull {
                         (it as? JsonPrimitive)?.content?.takeIf { text -> text.isNotBlank() }
                     }.orEmpty()
                     if (hosts.isEmpty() && urls.isEmpty()) {
                         null
                     } else {
-                        ProxyRule(element.string("name").orEmpty(), hosts, urls)
+                        ProxyRule(element.jsonStr("name").orEmpty(), hosts, urls)
                     }
                 }
                 is JsonPrimitive -> element.content.trim().takeIf { it.isNotBlank() }?.let { url ->
@@ -422,7 +414,7 @@ object ConfigParser {
         }
     }
 
-    private fun JsonObject.headers(vararg keys: String): Map<String, String> {
+    private fun JsonObject.jsonHeaders(vararg keys: String): Map<String, String> {
         val obj = keys.firstNotNullOfOrNull { this[it] as? JsonObject } ?: return emptyMap()
         return buildMap {
             obj.forEach { (name, value) ->
@@ -437,21 +429,21 @@ object ConfigParser {
 
     private fun JsonElement.asChannel(group: String): LiveChannel? {
         val obj = this as? JsonObject ?: return null
-        val name = obj.string("name", "title") ?: return null
-        val urls = obj.array("urls")?.mapNotNull { (it as? JsonPrimitive)?.content }
+        val name = obj.jsonStr("name", "title") ?: return null
+        val urls = obj.jsonArray("urls")?.mapNotNull { (it as? JsonPrimitive)?.content }
             .orEmpty()
         val url = urls.firstOrNull { it.isNotBlank() }
-            ?: obj.string("url")
+            ?: obj.jsonStr("url")
             ?: return null
         return LiveChannel(
             name = name,
             url = url,
-            logo = obj.string("logo", "icon"),
-            group = obj.string("group") ?: group,
+            logo = obj.jsonStr("logo", "icon"),
+            group = obj.jsonStr("group") ?: group,
             artSeed = name.hashCode().and(0x7fffffff) % 97,
-            tvgId = obj.string("tvg-id", "tvgId"),
-            tvgName = obj.string("tvg-name", "tvgName"),
-            catchup = obj.string("catchup", "catchup-source"),
+            tvgId = obj.jsonStr("tvg-id", "tvgId"),
+            tvgName = obj.jsonStr("tvg-name", "tvgName"),
+            catchup = obj.jsonStr("catchup", "catchup-source"),
         )
     }
 

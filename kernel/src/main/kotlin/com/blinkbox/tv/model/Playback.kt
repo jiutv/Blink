@@ -1,11 +1,9 @@
 package com.blinkbox.tv.model
 
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
 
 enum class PlaybackKind {
     Direct,
@@ -109,7 +107,7 @@ fun JsonObject.toPlaybackDrm(): PlaybackDrm? {
     return PlaybackDrm(
         key = key,
         type = type,
-        header = node.headerMap(),
+        header = node.jsonHeaders(),
         forceKey = node.text("forceKey")?.toBoolean() ?: false,
     )
 }
@@ -131,22 +129,3 @@ private fun JsonObject.text(key: String): String? =
 
 private fun JsonObject.long(key: String): Long? =
     (this[key] as? JsonPrimitive)?.content?.trim()?.toLongOrNull()
-
-private fun JsonObject.headerMap(): Map<String, String> {
-    val value = this["header"] ?: this["headers"] ?: return emptyMap()
-    return runCatching {
-        when (value) {
-            is JsonObject -> value.primitiveMap()
-            is JsonPrimitive -> Json.parseToJsonElement(value.content).jsonObject.primitiveMap()
-            else -> emptyMap()
-        }
-    }.getOrDefault(emptyMap())
-}
-
-private fun JsonObject.primitiveMap(): Map<String, String> = buildMap {
-    // 显式限定外层 JsonObject，否则 forEach 会绑定到 buildMap 的空构造器上
-    this@primitiveMap.forEach { (key, element) ->
-        val text = (element as? JsonPrimitive)?.content ?: return@forEach
-        if (key.isNotBlank() && text.isNotBlank()) put(key, text)
-    }
-}

@@ -9,6 +9,7 @@ import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.SiteConfig
+import com.blinkbox.tv.model.jsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import org.json.JSONObject
@@ -31,7 +32,7 @@ class SpiderRepository(
         // TVBox/AVBox 的首页推荐列表来自单独的 homeVod()，drpy2 的 home() 只返回分类。
         // 若 homeContent 本身已经带了推荐列表，就不再额外请求一次，省一个来回。
         val hasHomeItems = runCatching {
-            spiderRoot(raw).spiderArray("list").orEmpty().isNotEmpty()
+            spiderRoot(raw).jsonArray("list").orEmpty().isNotEmpty()
         }.getOrDefault(false)
         val vodRaw = if (hasHomeItems) {
             null
@@ -62,7 +63,7 @@ class SpiderRepository(
             putString(SpiderProtocol.KEY_EXTEND_MAP, extendJson)
         }.getOrElse { return Result.failure(it) }
         return runCatching {
-            spiderRoot(raw).spiderArray("list").orEmpty().mapNotNull { it.toSpiderItem(site) }
+            spiderRoot(raw).jsonArray("list").orEmpty().mapNotNull { it.toSpiderItem(site) }
         }
     }
 
@@ -84,7 +85,7 @@ class SpiderRepository(
             putBoolean(SpiderProtocol.KEY_QUICK, quick)
         }.getOrElse { return Result.failure(it) }
         return runCatching {
-            spiderRoot(raw).spiderArray("list").orEmpty().mapNotNull { it.toSpiderItem(site) }
+            spiderRoot(raw).jsonArray("list").orEmpty().mapNotNull { it.toSpiderItem(site) }
         }
     }
 

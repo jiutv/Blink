@@ -77,18 +77,28 @@ internal fun JsonObject.jarUrl(): String? {
         ?.content?.trim()?.takeIf { it.isNotBlank() }
 }
 
-internal fun JsonObject.jarHeaders(): Map<String, String> {
-    val obj = (this["header"] ?: this["headers"]) as? JsonObject ?: return emptyMap()
-    return buildMap {
-        obj.forEach { (name, value) ->
-            val text = (value as? JsonPrimitive)?.content ?: return@forEach
-            if (name.isBlank() || text.isBlank()) return@forEach
-            if (name.contains('\n') || name.contains('\r')) return@forEach
-            if (text.contains('\n') || text.contains('\r')) return@forEach
-            put(name, text)
-        }
-    }
+/** HLS 播放列表（.m3u8/.m3u），忽略 query 与 fragment。 */
+fun isM3u8Url(url: String?): Boolean {
+    if (url == null) return false
+    val path = url.substringBefore('?').substringBefore('#').lowercase()
+    return path.endsWith(".m3u8") || path.endsWith(".m3u")
 }
+
+/**
+ * JAR 返回地址的通用归一化：剥离 `video://` 并补全协议相对地址。
+ * @return 归一化后的地址，以及是否要求走解析（`video://`）
+ */
+internal fun normalizeJarVideoUrl(raw: String): Pair<String, Boolean> {
+    var url = raw.trim()
+    var needsParse = false
+    if (url.startsWith("video://", ignoreCase = true)) {
+        url = url.substring("video://".length)
+        needsParse = true
+    }
+    if (url.startsWith("//")) url = "https:$url"
+    return url to needsParse
+}
+
 
 internal fun looksDirect(url: String): Boolean {
     val path = url.substringBefore('?').substringBefore('#').lowercase()

@@ -2,6 +2,7 @@ package com.blinkbox.tv.data
 
 import com.blinkbox.tv.model.LiveChannel
 import com.blinkbox.tv.model.LiveGroup
+import com.blinkbox.tv.model.jsonHeaders
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -108,7 +109,7 @@ object LiveParser {
                     catchup = channel.text("catchup"),
                     urls = urls,
                     ua = channel.text("ua"),
-                    headers = channel.headers(),
+                    headers = channel.jsonHeaders(),
                     playerType = channel.text("playerType")?.toIntOrNull(),
                 )
             }
@@ -143,29 +144,6 @@ object LiveParser {
             }
         }
         return emptyList()
-    }
-
-    /** 频道级 header，支持对象或 JSON 字符串。 */
-    private fun JsonObject.headers(): Map<String, String> {
-        val value = this["header"] ?: this["headers"] ?: return emptyMap()
-        return runCatching {
-            when (value) {
-                is JsonObject -> value.mapNotNull { (key, element) ->
-                    (element as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
-                        ?.let { key to it }
-                }.toMap()
-
-                is JsonPrimitive -> {
-                    val json = json.parseToJsonElement(value.content).jsonObject
-                    json.mapNotNull { (key, element) ->
-                        (element as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
-                            ?.let { key to it }
-                    }.toMap()
-                }
-
-                else -> emptyMap()
-            }
-        }.getOrDefault(emptyMap())
     }
 
     private fun parseExtInf(line: String): Pending {

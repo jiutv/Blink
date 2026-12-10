@@ -16,10 +16,7 @@ object M3u8Purify {
 
     private const val STORE_TIMEOUT_MS = 8_000L
 
-    fun isM3u8(url: String): Boolean {
-        val path = url.substringBefore('?').substringBefore('#').lowercase()
-        return path.endsWith(".m3u8") || path.endsWith(".m3u")
-    }
+    fun isM3u8(url: String): Boolean = com.blinkbox.tv.data.isM3u8Url(url)
 
     suspend fun wrap(
         api: TvBoxApi,

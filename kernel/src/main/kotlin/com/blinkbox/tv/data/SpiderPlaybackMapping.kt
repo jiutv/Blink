@@ -6,6 +6,11 @@ import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.parsePlaybackSkips
 import com.blinkbox.tv.model.toPlaybackDrm
 import com.blinkbox.tv.model.toPlaybackTimeshift
+import com.blinkbox.tv.model.jsonHeaders
+import com.blinkbox.tv.model.jsonInt
+import com.blinkbox.tv.model.jsonObj
+import com.blinkbox.tv.model.jsonStr
+import com.blinkbox.tv.model.jsonStringMap
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -28,22 +33,22 @@ suspend fun mapSpiderPlayback(
 ): PlaybackSource {
     // 部分 JAR 的 playerContent 未实现时返回空串，按空对象处理
     val root = spiderRoot(raw.ifBlank { "{}" })
-    val data = root.spiderObj("data")
-    val headerObj = root.spiderObj("header") ?: root.spiderObj("headers")
-        ?: data?.spiderObj("header") ?: data?.spiderObj("headers")
-    val jarHeaders = headerObj?.spiderHeaders().orEmpty()
+    val data = root.jsonObj("data")
+    val headerObj = root.jsonObj("header") ?: root.jsonObj("headers")
+        ?: data?.jsonObj("header") ?: data?.jsonObj("headers")
+    val jarHeaders = headerObj?.jsonStringMap().orEmpty()
     val urlElement = root["url"] ?: data?.get("url")
     val rawUrl = when (urlElement) {
         is JsonArray -> firstUrl(urlElement.toString())
-        is JsonObject -> urlElement.spiderStr("url", "v", "playUrl")
+        is JsonObject -> urlElement.jsonStr("url", "v", "playUrl")
         is JsonPrimitive -> urlElement.content.trim()
             .takeIf { it.isNotBlank() && !it.equals("null", true) }
         else -> null
-    } ?: root.spiderStr("vod_url") ?: data?.spiderStr("vod_url") ?: ""
-    val parse = root.spiderInt("parse").takeIf { it != 0 } ?: data?.spiderInt("parse") ?: 0
-    val jx = root.spiderInt("jx").takeIf { it != 0 } ?: data?.spiderInt("jx") ?: 0
-    val playUrl = root.spiderStr("playUrl") ?: data?.spiderStr("playUrl") ?: ""
-    val userAgent = root.spiderStr("ua", "userAgent") ?: data?.spiderStr("ua", "userAgent")
+    } ?: root.jsonStr("vod_url") ?: data?.jsonStr("vod_url") ?: ""
+    val parse = root.jsonInt("parse")?.takeIf { it != 0 } ?: data?.jsonInt("parse") ?: 0
+    val jx = root.jsonInt("jx")?.takeIf { it != 0 } ?: data?.jsonInt("jx") ?: 0
+    val playUrl = root.jsonStr("playUrl") ?: data?.jsonStr("playUrl") ?: ""
+    val userAgent = root.jsonStr("ua", "userAgent") ?: data?.jsonStr("ua", "userAgent")
     val headers = UserAgents.resolveHeaders(jarHeaders).let { map ->
         if (userAgent.isNullOrBlank() ||
             map.keys.any { it.equals("User-Agent", true) }
@@ -68,11 +73,8 @@ suspend fun mapSpiderPlayback(
         )
     }
     // video:// 表示“地址还需要解析”，与 FongMi / AVBox 一致（等价 parse=1）
-    var forceParse = false
-    if (url.startsWith("video://", ignoreCase = true)) {
-        url = url.substring("video://".length)
-        forceParse = true
-    }
+    val (normalizedUrl, forceParse) = normalizeJarVideoUrl(url)
+    url = normalizedUrl
     // jx=1 / playUrl 指向解析器：必须交给配置里的 parses，不能直接 WebView 嗅探
     val directive = url.startsWith("json:", true) || url.startsWith("parse:", true)
     if (jx == 1) {
@@ -127,7 +129,6 @@ suspend fun mapSpiderPlayback(
         }
         error("Spider 没有返回播放地址")
     }
-    if (url.startsWith("//")) url = "https:$url"
     val direct = normalizeUrl(url)
     return PlaybackSource(
         url = direct,
@@ -178,7 +179,7 @@ private fun parseDanmakuUrl(element: JsonElement?): String? = when (element) {
         }
     is JsonArray -> element.mapNotNull { item ->
         when (item) {
-            is JsonObject -> item.spiderStr("url")
+            is JsonObject -> item.jsonStr("url")
             is JsonPrimitive -> item.contentOrNull
             else -> null
         }

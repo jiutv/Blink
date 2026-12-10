@@ -8,6 +8,7 @@ import com.blinkbox.tv.model.SiteConfig
 import com.blinkbox.tv.model.parsePlaybackSkips
 import com.blinkbox.tv.model.toPlaybackDrm
 import com.blinkbox.tv.model.toPlaybackTimeshift
+import com.blinkbox.tv.model.jsonHeaders
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
@@ -391,23 +392,19 @@ class PlaybackResolver(
         val element = Json.parseToJsonElement(raw)
         val root = (element as? JsonArray)?.firstOrNull() as? JsonObject
             ?: element.jsonObject
-        val headers = baseHeaders + root.jarHeaders()
-        var url = root.jarUrl() ?: error("JAR 解析接口缺少播放地址")
-        var needsParse = false
-        if (url.startsWith("video://", true)) {
-            url = url.substring("video://".length)
-            needsParse = true
-        }
-        val fixed = if (url.startsWith("//")) "https:$url" else url
+        val headers = baseHeaders + root.jsonHeaders()
+        val (url, needsParse) = normalizeJarVideoUrl(
+            root.jarUrl() ?: error("JAR 解析接口缺少播放地址"),
+        )
         val parse = (root["parse"] as? JsonPrimitive)?.content?.trim()?.toIntOrNull()
             ?: ((root["data"] as? JsonObject)?.get("parse") as? JsonPrimitive)
                 ?.content?.trim()?.toIntOrNull()
             ?: 0
         if (parse == 1 || needsParse) {
-            return platform.webParse(fixed, listOf(fixed), headers).getOrThrow()
+            return platform.webParse(url, listOf(url), headers).getOrThrow()
         }
         return PlaybackSource(
-            url = fixed,
+            url = url,
             headers = headers,
             kind = PlaybackKind.Parsed,
             drm = root.toPlaybackDrm(),

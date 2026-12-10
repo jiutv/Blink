@@ -10,6 +10,8 @@ import com.blinkbox.tv.model.HomeFeed
 import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.model.SiteConfig
+import com.blinkbox.tv.model.jsonArray
+import com.blinkbox.tv.model.jsonStr
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -61,13 +63,13 @@ internal fun homeFromJson(site: SiteConfig, raw: String): HomeFeed =
     buildHome(site, parseJsonObject(raw))
 
 internal fun buildHome(site: SiteConfig, root: JsonObject): HomeFeed {
-    val categories = root.array("class").orEmpty().mapNotNull { element ->
+    val categories = root.jsonArray("class").orEmpty().mapNotNull { element ->
         val obj = element as? JsonObject ?: return@mapNotNull null
-        val id = obj.str("type_id", "typeId") ?: return@mapNotNull null
-        val name = obj.str("type_name", "typeName") ?: id
+        val id = obj.jsonStr("type_id", "typeId") ?: return@mapNotNull null
+        val name = obj.jsonStr("type_name", "typeName") ?: id
         Category(id, name, parseFilters(root, id))
     }
-    val items = root.array("list").orEmpty().mapNotNull { it.toItem(site) }
+    val items = root.jsonArray("list").orEmpty().mapNotNull { it.toItem(site) }
     val sections = items.groupBy { it.typeName ?: "推荐" }
         .map { (title, list) -> FeedSection(title, list) }
     return HomeFeed(
@@ -92,12 +94,12 @@ internal fun parseFilters(root: JsonObject, typeId: String): List<FilterGroup> {
     }
     return groups.mapNotNull { element ->
         val obj = element as? JsonObject ?: return@mapNotNull null
-        val key = obj.str("key") ?: return@mapNotNull null
-        val name = obj.str("name") ?: key
-        val values = obj.array("value").orEmpty().mapNotNull { item ->
+        val key = obj.jsonStr("key") ?: return@mapNotNull null
+        val name = obj.jsonStr("name") ?: key
+        val values = obj.jsonArray("value").orEmpty().mapNotNull { item ->
             val valueObj = item as? JsonObject ?: return@mapNotNull null
-            val valueName = valueObj.str("n", "name") ?: return@mapNotNull null
-            FilterValue(valueName, valueObj.str("v", "value") ?: "")
+            val valueName = valueObj.jsonStr("n", "name") ?: return@mapNotNull null
+            FilterValue(valueName, valueObj.jsonStr("v", "value") ?: "")
         }
         if (values.isEmpty()) null else FilterGroup(key, name, values)
     }
@@ -105,10 +107,10 @@ internal fun parseFilters(root: JsonObject, typeId: String): List<FilterGroup> {
 
 internal fun categoryFromJson(site: SiteConfig, raw: String, typeId: String): CategoryPage {
     val root = parseJsonObject(raw)
-    val items = root.array("list").orEmpty().mapNotNull { it.toItem(site) }
+    val items = root.jsonArray("list").orEmpty().mapNotNull { it.toItem(site) }
     // TVBox 接口通常返回 pagecount / total，用于判断是否还有下一页
-    val pageCount = root.str("pagecount")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-    val total = root.str("total")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+    val pageCount = root.jsonStr("pagecount")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+    val total = root.jsonStr("total")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
     return CategoryPage(items, parseFilters(root, typeId), pageCount, total)
 }
 
@@ -123,11 +125,11 @@ internal fun categoryFromXml(site: SiteConfig, raw: String): CategoryPage {
 
 internal fun detailFromJson(site: SiteConfig, raw: String): MediaDetail {
     val root = parseJsonObject(raw)
-    val obj = root.array("list").orEmpty().firstOrNull() as? JsonObject
+    val obj = root.jsonArray("list").orEmpty().firstOrNull() as? JsonObject
         ?: error("详情为空")
     val item = obj.toItem(site) ?: error("详情缺少片名或 ID")
-    val playFrom = obj.str("vod_play_from")?.split("$$$").orEmpty()
-    val playUrl = obj.str("vod_play_url")?.split("$$$").orEmpty()
+    val playFrom = obj.jsonStr("vod_play_from")?.split("$$$").orEmpty()
+    val playUrl = obj.jsonStr("vod_play_url")?.split("$$$").orEmpty()
     val groups = mutableListOf<String>()
     val episodes = mutableListOf<Episode>()
     playUrl.forEachIndexed { index, block ->
@@ -152,9 +154,9 @@ internal fun detailFromJson(site: SiteConfig, raw: String): MediaDetail {
     if (episodes.isEmpty()) error("该内容没有可播放线路")
     return MediaDetail(
         item = item,
-        content = obj.str("vod_content")?.replace(Regex("<[^>]+>"), ""),
-        director = obj.str("vod_director"),
-        actors = obj.str("vod_actor"),
+        content = obj.jsonStr("vod_content")?.replace(Regex("<[^>]+>"), ""),
+        director = obj.jsonStr("vod_director"),
+        actors = obj.jsonStr("vod_actor"),
         playGroups = groups.distinct(),
         episodes = episodes,
     )
@@ -200,7 +202,7 @@ internal fun detailFromXml(site: SiteConfig, raw: String): MediaDetail {
 }
 
 internal fun searchFromJson(site: SiteConfig, raw: String): List<MediaItem> =
-    parseJsonObject(raw).array("list").orEmpty().mapNotNull { it.toItem(site) }
+    parseJsonObject(raw).jsonArray("list").orEmpty().mapNotNull { it.toItem(site) }
 
 internal fun xmlItem(site: SiteConfig, element: Element): MediaItem? {
     val id = element.selectFirst("id")?.text()?.trim().orEmpty()
@@ -223,41 +225,28 @@ internal fun xmlItem(site: SiteConfig, element: Element): MediaItem? {
     )
 }
 
-internal fun JsonObject.array(key: String): JsonArray? = this[key] as? JsonArray
-
-internal fun JsonObject.str(vararg keys: String): String? = keys.firstNotNullOfOrNull { key ->
-    val value = this[key] as? JsonPrimitive ?: return@firstNotNullOfOrNull null
-    value.content.takeIf { it.isNotBlank() && !it.equals("null", true) }
-}
-
-@Suppress("unused")
-internal fun JsonObject.int(key: String): Int? {
-    val value = this[key] as? JsonPrimitive ?: return null
-    return value.intOrNull ?: value.content.toIntOrNull()
-}
-
 internal fun JsonElement.toItem(site: SiteConfig): MediaItem? {
     val obj = this as? JsonObject ?: return null
-    val id = obj.str("vod_id", "id", "vodId") ?: return null
-    val name = obj.str("vod_name", "name") ?: return null
-    val typeName = obj.str("type_name", "typeName")
+    val id = obj.jsonStr("vod_id", "id", "vodId") ?: return null
+    val name = obj.jsonStr("vod_name", "name") ?: return null
+    val typeName = obj.jsonStr("type_name", "typeName")
     return MediaItem(
         id = id,
         name = name,
         siteKey = site.key,
         siteName = site.name,
-        poster = obj.str(
+        poster = obj.jsonStr(
             "vod_pic", "pic", "vodPic",
             "vod_pic_url", "vodPicUrl",
             "vod_image", "vodImg",
             "vod_pic_thumb", "vodPicThumb",
             "vod_pic_m", "vodPicM",
         )?.normalizeImage(),
-        remarks = obj.str("vod_remarks", "remarks"),
-        year = obj.str("vod_year", "year"),
-        area = obj.str("vod_area", "area"),
+        remarks = obj.jsonStr("vod_remarks", "remarks"),
+        year = obj.jsonStr("vod_year", "year"),
+        area = obj.jsonStr("vod_area", "area"),
         typeName = typeName,
-        score = obj.str("vod_score", "score"),
+        score = obj.jsonStr("vod_score", "score"),
         artSeed = (name.hashCode() and 0x7fffffff) % 97,
     )
 }
@@ -283,13 +272,13 @@ private val INVALID_PIC_PLACEHOLDERS = setOf(
 )
 
 internal fun JsonObject.uaHeader(): Map<String, String> =
-    str("user-agent", "userAgent", "ua")
+    jsonStr("user-agent", "userAgent", "ua")
         ?.takeIf { it.isNotBlank() }
         ?.let { mapOf("User-Agent" to it) }
         .orEmpty()
 
 internal fun JsonObject.refererHeader(): Map<String, String> =
-    str("referer", "referrer")
+    jsonStr("referer", "referrer")
         ?.takeIf { it.isNotBlank() }
         ?.let { mapOf("Referer" to it) }
         .orEmpty()
@@ -309,19 +298,6 @@ internal fun JsonObject.playUrl(): String? {
         }
     }
     return (this["data"] as? JsonObject)?.playUrl()
-}
-
-internal fun JsonObject.headerMap(): Map<String, String> {
-    val obj = (this["header"] ?: this["headers"]) as? JsonObject ?: return emptyMap()
-    return buildMap {
-        obj.forEach { (name, value) ->
-            val text = (value as? JsonPrimitive)?.content ?: return@forEach
-            if (name.isBlank() || text.isBlank()) return@forEach
-            if (name.contains('\n') || name.contains('\r')) return@forEach
-            if (text.contains('\n') || text.contains('\r')) return@forEach
-            put(name, text)
-        }
-    }
 }
 
 /**

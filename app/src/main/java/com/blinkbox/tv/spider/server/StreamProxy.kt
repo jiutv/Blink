@@ -186,13 +186,7 @@ object StreamProxy {
         return "media"
     }
 
-    private fun isM3u8Url(url: String?): Boolean {
-        if (url == null) return false
-        var lower = url.lowercase()
-        val query = lower.indexOf('?')
-        if (query >= 0) lower = lower.substring(0, query)
-        return lower.endsWith(".m3u8") || lower.endsWith(".m3u")
-    }
+    private fun isM3u8Url(url: String?): Boolean = com.blinkbox.tv.data.isM3u8Url(url)
 
     @JvmStatic
     fun joinUrl(base: String?, url: String?, type: String, params: Map<String, String>?): String {
