@@ -126,8 +126,13 @@ jobs:
             } >> "$GITHUB_ENV"
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "签名密钥已从 Secrets 载入"
+          elif [ -f ".key/blinkbox-release.jks" ] && [ -f ".key/keystore.properties" ]; then
+            # 与 AVBox / FongMi 一致：使用仓库内本地密钥签名，无需额外 Secrets
+            echo "SIGNED=true" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "使用仓库内 .key/blinkbox-release.jks 签名"
           else
-            echo "::warning::未配置 KEYSTORE_BASE64/KEYSTORE_PASSWORD/KEY_ALIAS，本次构建不签名并跳过发布"
+            echo "::warning::未配置签名密钥，本次构建不签名并跳过发布"
             echo "SIGNED=false" >> "$GITHUB_ENV"
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi

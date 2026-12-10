@@ -14,5 +14,9 @@ local.properties
 *.keystore
 *.jks
 /keystore/
+# 仓库内发布签名（参考 AVBox 的 .key/app-release.jks 做法）
+!.key/
+!.key/blinkbox-release.jks
+!.key/keystore.properties
 .uploads/
 .kotlin/

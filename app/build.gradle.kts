@@ -7,21 +7,33 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// 签名密钥只从环境变量读取（CI 用 Secrets 注入），仓库内不再保存任何 keystore。
-val releaseStoreFile = System.getenv("KEYSTORE_PATH")
+// 签名密钥：优先环境变量（CI Secrets），否则回退到仓库内 .key/（与 AVBox / FongMi 的本地密钥方式一致）。
+val repoKeystoreFile = rootProject.file(".key/blinkbox-release.jks")
+val repoKeystoreProps = java.util.Properties().apply {
+    val propsFile = rootProject.file(".key/keystore.properties")
+    if (propsFile.exists()) propsFile.inputStream().use { load(it) }
+}
+val envStoreFile = System.getenv("KEYSTORE_PATH")
     ?.takeIf { it.isNotBlank() }
     ?.let { file(it) }
     ?.takeIf { it.exists() }
+val useRepoKeystore = repoKeystoreFile.exists() &&
+    !repoKeystoreProps.getProperty("storePassword").isNullOrBlank()
+val releaseStoreFile = envStoreFile ?: repoKeystoreFile.takeIf { useRepoKeystore }
 val releaseStorePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: repoKeystoreProps.getProperty("storePassword")?.takeIf { it.isNotBlank() }
 val releaseKeyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
-val releaseKeyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: releaseStorePassword
+    ?: repoKeystoreProps.getProperty("keyAlias")?.takeIf { it.isNotBlank() }
+val releaseKeyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: repoKeystoreProps.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
+    ?: releaseStorePassword
 val hasReleaseSigning = releaseStoreFile != null && releaseStorePassword != null && releaseKeyAlias != null
 
 // R8 默认开启；出现兼容问题时可用 -PdisableR8=true 临时关闭后定位
 val r8Enabled = (project.findProperty("disableR8") as String?)?.toBoolean() != true
 
-if (System.getenv("KEYSTORE_PATH") != null && !hasReleaseSigning) {
-    logger.warn("KEYSTORE_PATH 已设置但密码/别名缺失或密钥文件不存在，release 将不签名")
+if (System.getenv("KEYSTORE_PATH") != null && envStoreFile == null) {
+    logger.warn("KEYSTORE_PATH 已设置但文件不存在，尝试使用仓库内 .key 签名")
 }
 
 android {
