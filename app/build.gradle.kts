@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -9,7 +10,7 @@ plugins {
 
 // 签名密钥：优先环境变量（CI Secrets），否则回退到仓库内 .key/（与 AVBox / FongMi 的本地密钥方式一致）。
 val repoKeystoreFile = rootProject.file(".key/blinkbox-release.jks")
-val repoKeystoreProps = java.util.Properties().apply {
+val repoKeystoreProps = Properties().apply {
     val propsFile = rootProject.file(".key/keystore.properties")
     if (propsFile.exists()) propsFile.inputStream().use { load(it) }
 }
