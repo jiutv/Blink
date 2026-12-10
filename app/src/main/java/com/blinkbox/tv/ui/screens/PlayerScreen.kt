@@ -573,7 +573,8 @@ fun PlayerScreen(
             .build()
     }
     var autoRevertTempSpeedJob: kotlinx.coroutines.Job? = null
-    val startTempSpeed = {
+    lateinit var stopTempSpeed: () -> Unit
+    val startTempSpeed: () -> Unit = {
         tempSpeedActive = true
         val boost = (speed * 2f).coerceAtMost(4f)
         player.setPlaybackSpeed(boost)
@@ -583,14 +584,13 @@ fun PlayerScreen(
             "临时加速 ${if (boost == boost.toInt().toFloat()) boost.toInt() else boost}x  再次点击暂停键恢复",
             android.widget.Toast.LENGTH_SHORT,
         ).show()
-        // 长按期间持续加速，但最长不超过 10s 自动恢复
         autoRevertTempSpeedJob?.cancel()
         autoRevertTempSpeedJob = scope.launch {
             delay(10_000)
             stopTempSpeed()
         }
     }
-    val stopTempSpeed = {
+    stopTempSpeed = {
         if (tempSpeedActive) {
             tempSpeedActive = false
             autoRevertTempSpeedJob?.cancel()
