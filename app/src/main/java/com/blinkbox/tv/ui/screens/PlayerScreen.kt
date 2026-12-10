@@ -76,7 +76,7 @@ import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ChevronUp
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Pause
@@ -2209,7 +2209,7 @@ fun PlayerScreen(
                             )
                         }
                         Icon(
-                            imageVector = Icons.Rounded.ExpandLess,
+                            imageVector = Icons.Rounded.ChevronUp,
                             contentDescription = "选集",
                             tint = Color.White.copy(alpha = 0.75f),
                             modifier = Modifier.size(20.dp),
