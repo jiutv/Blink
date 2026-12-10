@@ -2003,7 +2003,7 @@ fun PlayerScreen(
                         }
                     }
 
-                    // ── 竖屏全屏专用浮层（顶部进度条 + 左下播放 + 右下全屏 + 底部选集条） ──
+                    // ── 竖屏全屏专用浮层（顶部进度条 + 底部选集条，视频画面裸露） ──
                     if (fullscreen && isPortraitVideo && !screenLocked) {
                         val posMs = (if (tsActive) tsPositionMs.toInt() else playPosition).coerceAtLeast(0)
                         val durMs = (if (tsActive) tsDurationMs.toInt() else playDuration).coerceAtLeast(0)
@@ -2011,39 +2011,34 @@ fun PlayerScreen(
                         val progressFrac = if (durMs > 0) (posMs.toFloat() / durMs).coerceIn(0f, 1f) else 0f
                         val buffFrac = if (durMs > 0) (bufMs.toFloat() / durMs).coerceIn(0f, 1f) else 0f
 
-                        // 顶部细进度条（始终可见）
+                        // 顶部极细进度条（无背景，始终可见）
                         Row(
                             Modifier
                                 .align(Alignment.TopCenter)
                                 .fillMaxWidth()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
-                                    ),
-                                )
                                 .statusBarsPadding()
-                                .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
+                                .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
                                 text = formatTime(posMs),
-                                color = Color.White,
+                                color = Color.White.copy(alpha = 0.92f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                             )
                             Box(
                                 Modifier
                                     .weight(1f)
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(1.5.dp))
-                                    .background(Color.White.copy(alpha = 0.25f)),
+                                    .height(2.dp)
+                                    .clip(RoundedCornerShape(1.dp))
+                                    .background(Color.White.copy(alpha = 0.22f)),
                             ) {
                                 Box(
                                     Modifier
                                         .fillMaxHeight()
                                         .fillMaxWidth(buffFrac)
-                                        .background(Color.White.copy(alpha = 0.35f)),
+                                        .background(Color.White.copy(alpha = 0.32f)),
                                 )
                                 Box(
                                     Modifier
@@ -2054,57 +2049,18 @@ fun PlayerScreen(
                             }
                             Text(
                                 text = formatTime(durMs),
-                                color = Color.White,
+                                color = Color.White.copy(alpha = 0.92f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                             )
                         }
 
-                        // 左下：播放/暂停、右下：退出全屏（controlsVisible 时淡入）
-                        val overlayAlpha by animateFloatAsState(
-                            targetValue = if (controlsVisible) 1f else 0f,
-                            animationSpec = tween(180),
-                            label = "pfsAlpha",
-                        )
-                        Row(
-                            Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(start = 16.dp, bottom = 90.dp)
-                                .alpha(overlayAlpha),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ControlCircularButton(
-                                icon = if (playIsPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDesc = if (playIsPlaying) "暂停" else "播放",
-                                onClick = {
-                                    touchControls()
-                                    if (player.isPlaying) player.pause() else player.play()
-                                },
-                                onLongClick = startTempSpeed,
-                            )
-                        }
-                        Row(
-                            Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 16.dp, bottom = 90.dp)
-                                .alpha(overlayAlpha),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ControlCircularButton(
-                                icon = Icons.Rounded.FullscreenExit,
-                                contentDesc = "退出全屏",
-                                onClick = { touchControls(); toggleFullscreen() },
-                            )
-                        }
-
-                        // 底部选集条（始终可见，黑圆角）
+                        // 底部选集纯文字（无黑框，点击展开选集）
                         if (!isLive && episodes.isNotEmpty()) {
                             Row(
                                 Modifier
                                     .align(Alignment.BottomCenter)
-                                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(Color.Black.copy(alpha = 0.82f))
+                                    .fillMaxWidth()
                                     .clickable(
                                         indication = null,
                                         interactionSource = remember { MutableInteractionSource() },
@@ -2112,26 +2068,21 @@ fun PlayerScreen(
                                         touchControls()
                                         episodesOpen = true
                                     }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 36.dp, top = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.Center,
                             ) {
                                 Text(
-                                    text = buildString {
-                                        append("选集")
-                                        item.remarks?.takeIf { it.isNotBlank() && it.length <= 8 }
-                                            ?.let { append(" · ").append(it) }
-                                        append(" · 全").append(episodes.size).append("集")
-                                    },
+                                    text = "选集 · 全${episodes.size}集",
                                     color = Color.White,
-                                    fontSize = 13.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
                                 )
                                 Icon(
                                     imageVector = Icons.Rounded.ExpandLess,
                                     contentDescription = "选集",
-                                    tint = Color.White.copy(alpha = 0.75f),
-                                    modifier = Modifier.size(20.dp),
+                                    tint = Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
