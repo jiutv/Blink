@@ -3,21 +3,20 @@
 /local.properties
 /.idea
 .DS_Store
-/build
+build/
 /captures
 .externalNativeBuild
 .cxx
 local.properties
-/app/build
-/kernel/build
 *.apk
 *.aab
 *.keystore
 *.jks
 /keystore/
-# 仓库内发布签名（参考 AVBox 的 .key/app-release.jks 做法）
-!.key/
-!.key/blinkbox-release.jks
-!.key/keystore.properties
+.key/
+dist/
+*.log
+*.zip
+.trae-html-share-packages/
 .uploads/
 .kotlin/
