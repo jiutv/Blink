@@ -412,12 +412,16 @@ fun PlayerScreen(
     var outroTriggered by remember(episodeSkipKey) { mutableStateOf(false) }
     fun applyIntroSkip(valueMs: Long) {
         introSkipMs = valueMs
-        skipPrefs.edit().putLong("introMs:$skipKey", valueMs).apply()
+        runCatching {
+            skipPrefs.edit().putLong("introMs:$skipKey", valueMs).apply()
+        }
         introAutoApplied = false
     }
     fun applyOutroSkip(valueMs: Long) {
         outroSkipMs = valueMs
-        skipPrefs.edit().putLong("outroMs:$skipKey", valueMs).apply()
+        runCatching {
+            skipPrefs.edit().putLong("outroMs:$skipKey", valueMs).apply()
+        }
         outroTriggered = false
     }
     // 本集起播位置：用于避免播放器刚 prepare 时 position 还是 0 就误判为“在片头”
@@ -3652,6 +3656,9 @@ private fun FullscreenControlBar(
  * 控制栏片头 / 片尾按钮（对齐 FongMi）：
  * 未设置显示「片头」「片尾」，设置后显示时长；
  * 点击按当前位置记录，长按恢复自动跟随片源。
+ *
+ * 注意：pointerInput key 必须用稳定值（label.hashCode()），不能用 valueMs，
+ * 否则点击时值变化会导致 pointerInput 中途取消/重建，吞掉后续手势。
  */
 @Composable
 private fun SkipPointButton(
@@ -3661,27 +3668,22 @@ private fun SkipPointButton(
     onLongClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    var pressed by remember { mutableStateOf(false) }
+    val stableKey = remember(label) { label.hashCode() }
     val shape = RoundedCornerShape(8.dp)
     Box(
         Modifier
             .height(28.dp)
             .clip(shape)
             .background(
-                if (focused || pressed) {
+                if (focused) {
                     Color.White.copy(alpha = 0.22f)
                 } else {
                     Color.White.copy(alpha = 0.1f)
                 },
             )
             .onFocusChanged { focused = it.isFocused }
-            .pointerInput(valueMs) {
+            .pointerInput(stableKey) {
                 detectTapGestures(
-                    onPress = {
-                        pressed = true
-                        tryAwaitRelease()
-                        pressed = false
-                    },
                     onTap = { onClick() },
                     onLongPress = { onLongClick() },
                 )
