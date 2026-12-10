@@ -1,18 +1,20 @@
 package com.blinkbox.tv.data
 
-import android.util.Xml
 import com.blinkbox.tv.model.EpgProgram
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import org.xmlpull.v1.XmlPullParser
+import org.xml.sax.Attributes
+import org.xml.sax.InputSource
+import org.xml.sax.helpers.DefaultHandler
 import java.io.StringReader
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import javax.xml.parsers.SAXParserFactory
 
 /**
  * 轻量 XMLTV 解析器，只提取频道、开始/结束时间和标题，足够直播页展示“正在播出/下一节目”。
@@ -83,57 +85,70 @@ object EpgParser {
         return if (base <= 0L) 0L else base + dayOffset * 86_400_000L
     }
 
+    private fun elementName(localName: String?, qName: String?): String? =
+        if (localName.isNullOrEmpty()) qName else localName
+
     fun parse(xml: String): Map<String, List<EpgProgram>> {
         if (xml.isBlank()) return emptyMap()
         val result = mutableMapOf<String, MutableList<EpgProgram>>()
-        val parser = Xml.newPullParser()
-        parser.setInput(StringReader(xml.removePrefix("\uFEFF")))
+        val handler = object : DefaultHandler() {
+            private var channelId: String? = null
+            private var startMs = 0L
+            private var endMs = 0L
+            private var inProgramme = false
+            private var inTitle = false
+            private val title = StringBuilder()
 
-        var event = parser.eventType
-        var channelId: String? = null
-        var startMs = 0L
-        var endMs = 0L
-        var inProgramme = false
-        var inTitle = false
-        var title: StringBuilder? = null
-
-        while (event != XmlPullParser.END_DOCUMENT) {
-            when (event) {
-                XmlPullParser.START_TAG -> when (parser.name) {
+            override fun startElement(uri: String?, localName: String?, qName: String?, attributes: Attributes?) {
+                when (elementName(localName, qName)) {
                     "programme" -> {
                         inProgramme = true
-                        channelId = parser.getAttributeValue(null, "channel")
-                        startMs = parseTime(parser.getAttributeValue(null, "start"))
-                        endMs = parseTime(parser.getAttributeValue(null, "stop"))
-                        title = null
+                        channelId = attributes?.getValue("channel")
+                        startMs = parseTime(attributes?.getValue("start"))
+                        endMs = parseTime(attributes?.getValue("stop"))
+                        title.setLength(0)
                         inTitle = false
                     }
 
                     "title" -> if (inProgramme) {
                         inTitle = true
-                        title = StringBuilder()
+                        title.setLength(0)
                     }
                 }
+            }
 
-                XmlPullParser.TEXT -> if (inTitle) title?.append(parser.text)
+            override fun characters(ch: CharArray, start: Int, length: Int) {
+                if (inTitle) title.append(ch, start, length)
+            }
 
-                XmlPullParser.END_TAG -> when (parser.name) {
+            override fun endElement(uri: String?, localName: String?, qName: String?) {
+                when (elementName(localName, qName)) {
                     "title" -> inTitle = false
                     "programme" -> {
                         val id = channelId
-                        val name = title?.toString()?.trim().orEmpty()
-                        if (inProgramme && !id.isNullOrBlank() && name.isNotBlank() && startMs > 0L && endMs > startMs) {
+                        val name = title.toString().trim()
+                        if (inProgramme && !id.isNullOrBlank() && name.isNotBlank() &&
+                            startMs > 0L && endMs > startMs
+                        ) {
                             result.getOrPut(id) { mutableListOf() }
                                 .add(EpgProgram(id, name, startMs, endMs))
                         }
                         inProgramme = false
                         inTitle = false
-                        title = null
+                        title.setLength(0)
                     }
                 }
             }
-            event = parser.next()
         }
+
+        val factory = SAXParserFactory.newInstance().apply {
+            isNamespaceAware = false
+            isValidating = false
+        }
+        factory.newSAXParser().parse(
+            InputSource(StringReader(xml.removePrefix("\uFEFF"))),
+            handler,
+        )
 
         return result.mapValues { (_, list) ->
             list.sortedBy { it.startMs }.take(300)
