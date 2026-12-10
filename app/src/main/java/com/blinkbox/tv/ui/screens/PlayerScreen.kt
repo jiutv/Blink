@@ -131,9 +131,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.awaitFirstDown
-import androidx.compose.ui.input.pointer.awaitPointerEvent
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.key.KeyEventType
@@ -575,6 +572,7 @@ fun PlayerScreen(
             .setBandwidthMeter(bandwidthMeter)
             .build()
     }
+    var autoRevertTempSpeedJob: kotlinx.coroutines.Job? = null
     val startTempSpeed = {
         tempSpeedActive = true
         val boost = (speed * 2f).coerceAtMost(4f)
@@ -582,13 +580,21 @@ fun PlayerScreen(
         markInteractive()
         android.widget.Toast.makeText(
             context,
-            "临时加速 ${if (boost == boost.toInt().toFloat()) boost.toInt() else boost}x  松手恢复",
+            "临时加速 ${if (boost == boost.toInt().toFloat()) boost.toInt() else boost}x  再次点击暂停键恢复",
             android.widget.Toast.LENGTH_SHORT,
         ).show()
+        // 长按期间持续加速，但最长不超过 10s 自动恢复
+        autoRevertTempSpeedJob?.cancel()
+        autoRevertTempSpeedJob = scope.launch {
+            delay(10_000)
+            stopTempSpeed()
+        }
     }
     val stopTempSpeed = {
         if (tempSpeedActive) {
             tempSpeedActive = false
+            autoRevertTempSpeedJob?.cancel()
+            autoRevertTempSpeedJob = null
             player.setPlaybackSpeed(speed)
         }
     }
@@ -3264,7 +3270,6 @@ private fun PlayerControlBar(
                 contentDesc = if (isPlaying) "暂停（长按临时加速）" else "播放",
                 onClick = onPlayPause,
                 onLongClick = onStartTempSpeed,
-                onRelease = onStopTempSpeed,
             )
             Spacer(Modifier.width(8.dp))
             Text(
@@ -3824,17 +3829,15 @@ private fun ControlCircularButton(
     tint: Color = Color.White,
     useSkin: Boolean = false,
     onLongClick: (() -> Unit)? = null,
-    onRelease: (() -> Unit)? = null,
 ) {
     val skin = LocalPlayerSkin.current
     var focused by remember { mutableStateOf(false) }
-    val stableKey = remember(contentDesc, onLongClick != null, onRelease != null) {
-        contentDesc.hashCode() * 31 + (if (onLongClick != null) 1 else 0) * 13 + (if (onRelease != null) 1 else 0)
+    val stableKey = remember(contentDesc, onLongClick != null) {
+        contentDesc.hashCode() * 31 + (if (onLongClick != null) 1 else 0)
     }
     val idleBg = if (useSkin) skin.surface else Color.White.copy(alpha = 0.1f)
     val focusBg = if (useSkin) skin.surfaceAlt else Color.White.copy(alpha = 0.22f)
     val focusBorder = if (useSkin) skin.accent else Color.White.copy(alpha = 0.9f)
-    val longPressTimeout = 500L
     Box(
         Modifier
             .size(36.dp)
@@ -3850,28 +3853,12 @@ private fun ControlCircularButton(
             )
             .onFocusChanged { focused = it.isFocused }
             .then(
-                if (enabled && (onLongClick != null || onRelease != null)) {
+                if (enabled && onLongClick != null) {
                     Modifier.pointerInput(stableKey) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            var longPressed = false
-                            val scope = this@pointerInput
-                            val longPressJob = onLongClick?.let { long ->
-                                scope.launch {
-                                    delay(longPressTimeout)
-                                    longPressed = true
-                                    long()
-                                }
-                            }
-                            var up = false
-                            while (!up) {
-                                val ev = awaitPointerEvent()
-                                if (ev.changes.any { it.id == down.id && !it.pressed }) up = true
-                            }
-                            longPressJob?.cancel()
-                            if (!longPressed) onClick()
-                            onRelease?.invoke()
-                        }
+                        detectTapGestures(
+                            onTap = { onClick() },
+                            onLongPress = { onLongClick.invoke() },
+                        )
                     }
                 } else if (enabled) {
                     Modifier.clickable(
