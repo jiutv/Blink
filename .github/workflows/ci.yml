@@ -41,7 +41,7 @@ jobs:
       - name: Build and test
         run: |
           chmod +x gradlew
-          "$GRADLE_BIN" --no-daemon :app:assembleDebug :app:testDebugUnitTest
+          "$GRADLE_BIN" --no-daemon :app:assembleDebug :app:testDebugUnitTest :kernel:test
 
       - name: Upload failure reports
         if: failure()
@@ -51,6 +51,8 @@ jobs:
           path: |
             app/build/reports/tests/**
             app/build/test-results/**
+            kernel/build/reports/tests/**
+            kernel/build/test-results/**
           if-no-files-found: ignore
 
       - name: Failure summary
