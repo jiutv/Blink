@@ -131,6 +131,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.awaitFirstDown
+import androidx.compose.ui.input.pointer.awaitPointerEvent
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -3853,8 +3855,9 @@ private fun ControlCircularButton(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             var longPressed = false
+                            val scope = this@pointerInput
                             val longPressJob = onLongClick?.let { long ->
-                                coroutineScope.launch {
+                                scope.launch {
                                     delay(longPressTimeout)
                                     longPressed = true
                                     long()
