@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
 class BlinkBoxApp : Application(), ImageLoaderFactory {
 
     val repository: AppRepository by lazy { AppRepository(this) }
-    val api: TvBoxApi by lazy { TvBoxApi() }
+    val api: TvBoxApi by lazy { TvBoxApi({ com.github.catvod.Proxy.normalize(it) }) }
     val healthStore: SiteHealthStore by lazy { SiteHealthStore(this) }
     val spiderClient: SpiderClient by lazy { SpiderClient(this) }
     val jarStore: JarStore by lazy { JarStore(this) }
