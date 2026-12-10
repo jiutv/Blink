@@ -3676,7 +3676,6 @@ private fun FullscreenControlBar(
                     contentDesc = if (isPlaying) "暂停（长按临时加速）" else "播放",
                     onClick = onPlayPause,
                     onLongClick = onStartTempSpeed,
-                    onRelease = onStopTempSpeed,
                 )
                 Spacer(Modifier.width(10.dp))
                 ControlCircularButton(
