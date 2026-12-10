@@ -144,11 +144,14 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Prewarm Gradle
+        run: bash scripts/prewarm-gradle.sh
+
       - name: Build release APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testReleaseUnitTest
-          ./gradlew --no-daemon assembleRelease \
+          "$GRADLE_BIN" --no-daemon testReleaseUnitTest
+          "$GRADLE_BIN" --no-daemon assembleRelease \
             -PversionName="${{ steps.version.outputs.name }}" \
             -PversionCode="${{ steps.version.outputs.code }}"
 

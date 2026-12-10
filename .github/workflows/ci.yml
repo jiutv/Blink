@@ -35,10 +35,13 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
 
+      - name: Prewarm Gradle
+        run: bash scripts/prewarm-gradle.sh
+
       - name: Build and test
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+          "$GRADLE_BIN" --no-daemon :app:assembleDebug :app:testDebugUnitTest
 
       - name: Upload failure reports
         if: failure()
