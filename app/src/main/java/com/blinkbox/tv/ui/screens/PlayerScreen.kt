@@ -1538,6 +1538,10 @@ fun PlayerScreen(
         val videoAreaHeight by animateDpAsState(
             targetValue = if (fullscreen) {
                 maxHeight
+            } else if (isPortraitVideo) {
+                // 竖屏详情页：视频区域封顶为屏幕高度的约 45%，留出空间给详情卡
+                val raw = (maxWidth / videoAspect).coerceAtMost(maxHeight)
+                raw.coerceAtMost(maxHeight * 0.45f)
             } else {
                 (maxWidth / videoAspect).coerceAtMost(maxHeight)
             },
