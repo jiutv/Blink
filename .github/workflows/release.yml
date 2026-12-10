@@ -14,11 +14,11 @@ on:
   workflow_dispatch:
     inputs:
       versionName:
-        description: 覆盖版本号（留空则读 gradle.properties）
+        description: 覆盖版本号（留空则读可选的 gradle.properties，否则按 tag 自动递增）
         required: false
         default: ''
       versionCode:
-        description: 覆盖 versionCode（留空则读 gradle.properties）
+        description: 覆盖 versionCode（留空则读可选的 gradle.properties，否则按 tag 自动递增）
         required: false
         default: ''
 
@@ -62,7 +62,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          # 优先级：workflow_dispatch 输入 > gradle.properties > 自动递增
+          # 优先级：workflow_dispatch 输入 > gradle.properties 可选字段 > 按最新 tag 自动递增
           INPUT_NAME="${{ inputs.versionName }}"
           INPUT_CODE="${{ inputs.versionCode }}"
 

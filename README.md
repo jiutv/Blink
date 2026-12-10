@@ -116,7 +116,7 @@
 
 ## 自行构建
 
-环境要求：JDK 17、Android SDK 36。
+环境要求：JDK 21、Android SDK 36。
 
 ```bash
 # Debug
@@ -132,17 +132,19 @@ KEY_PASSWORD=****** \
 
 产物位于 `app/build/outputs/apk/`。
 
-签名也可直接把 keystore 放到 `keystore/blinkbox-release.jks`，默认口令见 `app/build.gradle.kts`（仅用于本地调试，请自行替换）。
+签名也可本地放置：`.key/blinkbox-release.jks` 与 `.key/keystore.properties`（已被 `.gitignore` 忽略，切勿提交）。CI 从仓库 Secrets 读取 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`，构建时解码为临时 keystore。
 
 ## 持续集成
 
 推送到 `main` 后 GitHub Actions（`.github/workflows/release.yml`）会自动：
 
-1. 用 JDK 17 构建签名 Release APK
+1. 用 JDK 21 构建签名 Release APK
 2. 按三位独立 0–9 进位规则递增版本号并打 tag（`1.0.9 → 1.1.0`，`1.9.9 → 2.0.0`）
 3. 创建 GitHub Release 并上传 APK
 
 也可以在 Actions 页面手动 `Run workflow`，通过 `versionName` / `versionCode` 输入框指定版本。
+
+版本号优先级：手动输入 > `gradle.properties` 中可选的 `versionName` / `versionCode` > 按最新 tag 自动递增。本地构建也可用 `-PversionName=... -PversionCode=...` 覆盖。
 
 ## 技术栈
 
@@ -166,6 +168,13 @@ app/src/main/java/com/blinkbox/tv/
     ├── screens/   # 主页、分类、搜索、直播、记录、设置、配置管理、播放页
     ├── components/ # 顶栏、媒体卡片、毛玻璃背景、弹幕渲染层等
     └── theme/     # 全局浅色/深色色板与强调色
+```
+
+```
+kernel/src/main/kotlin/com/blinkbox/tv/
+├── data/   # 可在纯 JVM 上单测的解析/净化/配置逻辑（ConfigParser、M3u8、EpgParser、TvBoxApi 等）
+├── ipc/    # :spider 进程通信协议常量
+└── model/  # 与 app 共享的数据模型
 ```
 
 ## 已知限制
