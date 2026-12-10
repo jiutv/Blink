@@ -196,11 +196,10 @@ object StreamProxy {
             u = u.trim { it <= ' ' }
             if (u.startsWith("data:") || u.startsWith("blob:")) return u
             val baseUri = URI(b.trim { it <= ' ' })
-            val urlUri = URI(u)
             val proxyUrl = Proxy.getUrl(true) + "?go=live&type=" + type + headerQuery(params) + "&url="
             return when {
                 u.startsWith("http://") || u.startsWith("https://") ->
-                    proxyUrl + URLEncoder.encode(urlUri.toString(), "UTF-8")
+                    proxyUrl + URLEncoder.encode(URI(u).toString(), "UTF-8")
 
                 u.startsWith("://") ->
                     proxyUrl + URLEncoder.encode(URI(baseUri.scheme + u).toString(), "UTF-8")

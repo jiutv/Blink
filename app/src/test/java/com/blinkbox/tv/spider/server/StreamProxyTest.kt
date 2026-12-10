@@ -42,10 +42,14 @@ class StreamProxyTest {
     }
 
     @Test
-    fun `协议相对地址补齐 scheme`() {
+    fun `协议相对与省略协议地址补齐 scheme`() {
         assertEquals(
             proxyPrefix("m3u8") + encode("https://x.example.com/y.m3u8"),
             StreamProxy.joinUrl(base, "//x.example.com/y.m3u8", "m3u8", emptyMap()),
+        )
+        assertEquals(
+            proxyPrefix("media") + encode("https://x.example.com/y.ts"),
+            StreamProxy.joinUrl(base, "://x.example.com/y.ts", "media", emptyMap()),
         )
     }
 
