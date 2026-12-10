@@ -17,6 +17,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.blinkbox.tv.R
 import com.blinkbox.tv.data.DohResolver
+import com.blinkbox.tv.ipc.SpiderProtocol
 import com.github.catvod.crawler.JsLoader
 import com.github.catvod.crawler.Spider
 import com.github.catvod.crawler.SpiderApi

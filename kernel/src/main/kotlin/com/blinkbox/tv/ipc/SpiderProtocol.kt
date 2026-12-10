@@ -1,4 +1,4 @@
-package com.blinkbox.tv.spider
+package com.blinkbox.tv.ipc
 
 /**
  * 主进程与 :spider 进程之间的最小协议。

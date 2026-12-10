@@ -1,50 +1,28 @@
 package com.blinkbox.tv.data
 
 import android.os.Bundle
-import android.util.Base64
-import com.blinkbox.tv.model.Category
+import com.blinkbox.tv.ipc.SpiderProtocol
 import com.blinkbox.tv.model.Episode
-import com.blinkbox.tv.model.FeedSection
-import com.blinkbox.tv.model.FilterGroup
-import com.blinkbox.tv.model.FilterValue
 import com.blinkbox.tv.model.HomeFeed
 import com.blinkbox.tv.model.LiveGroup
 import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
-import com.blinkbox.tv.model.PlaybackKind
 import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.SiteConfig
-import com.blinkbox.tv.model.parsePlaybackSkips
-import com.blinkbox.tv.model.toPlaybackDrm
-import com.blinkbox.tv.model.toPlaybackTimeshift
-import com.blinkbox.tv.spider.SpiderClient
-import com.blinkbox.tv.spider.SpiderProtocol
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import java.net.URLDecoder
+import org.json.JSONObject
 
 /**
  * type 3 Spider 站点的数据入口。
  *
- * 该类只负责：下载 JAR、通过 :spider 进程调用、把返回 JSON 映射成现有 model。
- * 不直接加载任何 JAR 类。
+ * 该类只负责：下载 JAR、通过 [SpiderTransport] 调用 :spider 进程、把返回 JSON 交给
+ * kernel 的映射函数。不直接加载任何 JAR 类，也不依赖 `com.blinkbox.tv.spider` 包。
  */
 class SpiderRepository(
-    private val client: SpiderClient,
+    private val transport: SpiderTransport,
     private val jarStore: JarStore,
 ) {
-
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-        allowTrailingComma = true
-    }
 
     suspend fun home(site: SiteConfig): Result<HomeFeed> {
         val raw = call(site, SpiderProtocol.ACTION_HOME) {
@@ -53,14 +31,14 @@ class SpiderRepository(
         // TVBox/AVBox 的首页推荐列表来自单独的 homeVod()，drpy2 的 home() 只返回分类。
         // 若 homeContent 本身已经带了推荐列表，就不再额外请求一次，省一个来回。
         val hasHomeItems = runCatching {
-            root(raw).array("list").orEmpty().isNotEmpty()
+            spiderRoot(raw).spiderArray("list").orEmpty().isNotEmpty()
         }.getOrDefault(false)
         val vodRaw = if (hasHomeItems) {
             null
         } else {
             call(site, SpiderProtocol.ACTION_HOME_VOD) {}.getOrNull()
         }
-        return runCatching { parseHome(site, raw, vodRaw) }
+        return runCatching { parseSpiderHome(site, raw, vodRaw) }
     }
 
     suspend fun category(
@@ -73,7 +51,9 @@ class SpiderRepository(
         val extendJson = if (extendMap.isEmpty()) {
             "{}"
         } else {
-            JsonObject(extendMap.mapValues { (_, value) -> JsonPrimitive(value) }).toString()
+            kotlinx.serialization.json.JsonObject(
+                extendMap.mapValues { (_, value) -> JsonPrimitive(value) },
+            ).toString()
         }
         val raw = call(site, SpiderProtocol.ACTION_CATEGORY) {
             putString(SpiderProtocol.KEY_TID, typeId)
@@ -82,7 +62,7 @@ class SpiderRepository(
             putString(SpiderProtocol.KEY_EXTEND_MAP, extendJson)
         }.getOrElse { return Result.failure(it) }
         return runCatching {
-            root(raw).array("list").orEmpty().mapNotNull { it.toItem(site) }
+            spiderRoot(raw).spiderArray("list").orEmpty().mapNotNull { it.toSpiderItem(site) }
         }
     }
 
@@ -91,7 +71,7 @@ class SpiderRepository(
         val raw = call(site, SpiderProtocol.ACTION_DETAIL) {
             putString(SpiderProtocol.KEY_IDS, ids)
         }.getOrElse { return Result.failure(it) }
-        return runCatching { parseDetail(site, raw, id) }
+        return runCatching { parseSpiderDetail(site, raw, id) }
     }
 
     suspend fun search(
@@ -104,7 +84,7 @@ class SpiderRepository(
             putBoolean(SpiderProtocol.KEY_QUICK, quick)
         }.getOrElse { return Result.failure(it) }
         return runCatching {
-            root(raw).array("list").orEmpty().mapNotNull { it.toItem(site) }
+            spiderRoot(raw).spiderArray("list").orEmpty().mapNotNull { it.toSpiderItem(site) }
         }
     }
 
@@ -120,194 +100,22 @@ class SpiderRepository(
             putString(SpiderProtocol.KEY_VIP_FLAGS, vip)
         }.getOrElse { return Result.failure(it) }
         return runCatching {
-            // 部分 JAR 的 playerContent 未实现时返回空串，按空对象处理
-            val root = root(raw.ifBlank { "{}" })
-            val data = root.obj("data")
-            val headerObj = root.obj("header") ?: root.obj("headers")
-                ?: data?.obj("header") ?: data?.obj("headers")
-            val jarHeaders = headerObj?.headers().orEmpty()
-            val urlElement = root["url"] ?: data?.get("url")
-            val rawUrl = when (urlElement) {
-                is JsonArray -> firstUrl(urlElement.toString())
-                is JsonObject -> urlElement.str("url", "v", "playUrl")
-                is JsonPrimitive -> urlElement.content.trim()
-                    .takeIf { it.isNotBlank() && !it.equals("null", true) }
-                else -> null
-            } ?: root.str("vod_url") ?: data?.str("vod_url") ?: ""
-            val parse = root.int("parse").takeIf { it != 0 } ?: data?.int("parse") ?: 0
-            val jx = root.int("jx").takeIf { it != 0 } ?: data?.int("jx") ?: 0
-            val playUrl = root.str("playUrl") ?: data?.str("playUrl") ?: ""
-            val userAgent = root.str("ua", "userAgent") ?: data?.str("ua", "userAgent")
-            val headers = UserAgents.resolveHeaders(jarHeaders).let { map ->
-                if (userAgent.isNullOrBlank() ||
-                    map.keys.any { it.equals("User-Agent", true) }
-                ) {
-                    map
-                } else {
-                    map + ("User-Agent" to userAgent)
-                }
-            }
-            val danmaku = root["danmaku"] ?: data?.get("danmaku")
-            val skips = root["skips"] ?: data?.get("skips")
-
-            // 多地址返回（`["url1","url2"]`）：先播第一条
-            var url = firstUrl(rawUrl)
-            // 老 JAR 用 proxy:// 返回本地代理地址，必须先转成 127.0.0.1:port
-            parseSuperParse(url)?.let { (videoUrl, flag) ->
-                throw SuperParseRequired(
-                    videoUrl = videoUrl,
-                    flag = flag,
-                    headers = headers,
-                    userAgent = userAgent,
-                )
-            }
-            // video:// 表示“地址还需要解析”，与 FongMi / AVBox 一致（等价 parse=1）
-            var forceParse = false
-            if (url.startsWith("video://", ignoreCase = true)) {
-                url = url.substring("video://".length)
-                forceParse = true
-            }
-            // jx=1 / playUrl 指向解析器：必须交给配置里的 parses，不能直接 WebView 嗅探
-            val directive = url.startsWith("json:", true) || url.startsWith("parse:", true)
-            if (jx == 1) {
-                throw JarParseRequired(
-                    videoUrl = url.ifBlank { episode.url.trim() },
-                    flag = episode.group,
-                    useConfigParsers = true,
-                    playUrl = playUrl,
-                    headers = headers,
-                    userAgent = userAgent,
-                )
-            }
-            if (directive) {
-                throw JarParseRequired(
-                    // url 是解析入口而不是视频页，视频地址用剧集原始地址
-                    videoUrl = episode.url.trim(),
-                    flag = episode.group,
-                    useConfigParsers = false,
-                    playUrl = url,
-                    headers = headers,
-                    userAgent = userAgent,
-                )
-            }
-            if (parse == 1 || forceParse) {
-                val page = url.ifBlank { episode.url.trim() }
-                if (playUrl.isNotBlank()) {
-                    throw JarParseRequired(
-                        videoUrl = page,
-                        flag = episode.group,
-                        useConfigParsers = false,
-                        playUrl = playUrl,
-                        headers = headers,
-                        userAgent = userAgent,
-                    )
-                }
-                throw WebParseRequired(page, headers, userAgent)
-            }
-            if (url.isBlank()) url = playUrl
-            if (url.isBlank()) {
-                // JAR 对部分站点只返回空对象，剧集地址本身就是可播地址
-                val fallback = episode.url.trim()
-                if (fallback.startsWith("http://", true) || fallback.startsWith("https://", true)) {
-                    return@runCatching PlaybackSource(
-                        url = com.github.catvod.Proxy.normalize(fallback),
-                        headers = headers,
-                        kind = if (looksDirect(fallback)) PlaybackKind.Direct else PlaybackKind.Parsed,
-                        drm = root.toPlaybackDrm(),
-                        timeshift = root.toPlaybackTimeshift(),
-                        danmakuUrl = parseDanmakuUrl(danmaku),
-                        skips = parsePlaybackSkips(skips),
-                    )
-                }
-                error("Spider 没有返回播放地址")
-            }
-            if (url.startsWith("//")) url = "https:$url"
-            val direct = com.github.catvod.Proxy.normalize(url)
-            PlaybackSource(
-                url = direct,
-                headers = headers,
-                kind = if (looksDirect(direct) || spiderSaysVideo(site, direct)) {
-                    PlaybackKind.Direct
-                } else {
-                    PlaybackKind.Parsed
-                },
-                drm = root.toPlaybackDrm(),
-                timeshift = root.toPlaybackTimeshift(),
-                danmakuUrl = parseDanmakuUrl(danmaku),
-                skips = parsePlaybackSkips(skips),
+            mapSpiderPlayback(
+                episode = episode,
+                raw = raw,
+                normalizeUrl = { com.github.catvod.Proxy.normalize(it) },
+                isVideo = { url -> spiderSaysVideo(site, url) },
             )
         }
     }
-
-    /**
-     * 播放地址可能是数组（`["a","b"]` 或 FongMi 的 `["高清","url1","超清","url2"]`），
-     * 取第一条真正的地址，兼容两种格式。
-     */
-    private fun firstUrl(raw: String): String {
-        val text = raw.trim()
-        if (!text.startsWith("[")) return text
-        return runCatching {
-            val items = (json.parseToJsonElement(text) as? JsonArray)
-                ?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.takeIf { text -> text.isNotBlank() } }
-                .orEmpty()
-            items.firstOrNull { item -> item.looksLikeUrl() }
-                ?: items.getOrNull(1)
-                ?: items.firstOrNull()
-                ?: ""
-        }.getOrDefault("")
-    }
-
-    private fun String.looksLikeUrl(): Boolean =
-        startsWith("http://", true) || startsWith("https://", true) ||
-            startsWith("//") || startsWith("proxy://", true) ||
-            startsWith("video://", true) || startsWith("json:", true) ||
-            startsWith("parse:", true)
 
     /** 对齐 AVBox：只有 JAR 声明 manualVideoCheck 时才调用 isVideoFormat 判定直链。 */
     private suspend fun spiderSaysVideo(site: SiteConfig, url: String): Boolean =
         manualVideoCheck(site) && isVideoFormat(site, url)
 
-    /** JAR 的 danmaku 字段可能是字符串 URL，也可能是 `[{name,url}]` 数组，取第一个可用地址。 */
-    private fun parseDanmakuUrl(element: JsonElement?): String? = when (element) {
-        is JsonPrimitive -> element.contentOrNull?.trim()
-            ?.takeIf {
-                it.isNotBlank() &&
-                    !it.equals("true", ignoreCase = true) &&
-                    !it.equals("false", ignoreCase = true)
-            }
-        is JsonArray -> element.mapNotNull { item ->
-            when (item) {
-                is JsonObject -> item.str("url")
-                is JsonPrimitive -> item.contentOrNull
-                else -> null
-            }
-        }.firstOrNull { it.isNotBlank() }
-        else -> null
-    }
-
-    /** 解析 JAR 返回的 `proxy://go=SuperParse&flag=..&url=<base64>`。 */
-    private fun parseSuperParse(raw: String): Pair<String, String?>? {
-        if (!raw.startsWith("proxy://", ignoreCase = true)) return null
-        val params = raw.removePrefix("proxy://").split('&').mapNotNull { part ->
-            val index = part.indexOf('=')
-            if (index <= 0) null else part.substring(0, index) to part.substring(index + 1)
-        }.toMap()
-        val isSuper = "SuperParse".equals(params["go"], ignoreCase = true) ||
-            "SuperParse".equals(params["do"], ignoreCase = true)
-        if (!isSuper) return null
-        val encoded = params["url"]?.takeIf { it.isNotBlank() } ?: return null
-        val text = runCatching { URLDecoder.decode(encoded, "UTF-8") }.getOrDefault(encoded)
-        val videoUrl = runCatching {
-            String(Base64.decode(text, Base64.URL_SAFE or Base64.NO_WRAP))
-        }.recoverCatching {
-            String(Base64.decode(text, Base64.DEFAULT))
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
-        return videoUrl to params["flag"]
-    }
-
     /** 把净化后的 m3u8 交给 :spider 进程的 /proxyM3u8 槽位，返回槽位 key。 */
     suspend fun putM3u8(content: String): Result<String> =
-        client.callUtility(SpiderProtocol.ACTION_PUT_M3U8) {
+        transport.callUtility(SpiderProtocol.ACTION_PUT_M3U8) {
             putString(SpiderProtocol.KEY_M3U8_CONTENT, content)
         }.mapCatching { it.trim().ifBlank { error("m3u8 槽位 key 为空") } }
 
@@ -354,7 +162,7 @@ class SpiderRepository(
         url: String,
     ): Result<String> = call(site, SpiderProtocol.ACTION_JSON_EXT) {
         putString(SpiderProtocol.KEY_PARSER_KEY, key)
-        putString(SpiderProtocol.KEY_JXS, org.json.JSONObject(jxs).toString())
+        putString(SpiderProtocol.KEY_JXS, JSONObject(jxs).toString())
         putString(SpiderProtocol.KEY_URL, url)
     }
 
@@ -370,7 +178,7 @@ class SpiderRepository(
         putString(SpiderProtocol.KEY_PARSER_KEY, key)
         putString(SpiderProtocol.KEY_MIX_FLAG, flag)
         putString(SpiderProtocol.KEY_NAME, name)
-        putString(SpiderProtocol.KEY_JXS, org.json.JSONObject(jxs).toString())
+        putString(SpiderProtocol.KEY_JXS, JSONObject(jxs).toString())
         putString(SpiderProtocol.KEY_URL, url)
     }
 
@@ -381,7 +189,7 @@ class SpiderRepository(
     ): Result<String> {
         if (!site.isSpider) return Result.failure(IllegalStateException("不是 Spider 站点"))
         if (site.isJsSource) {
-            val result = client.call(
+            val result = transport.call(
                 jarPath = site.jar.orEmpty(),
                 api = site.api,
                 extend = site.ext.orEmpty(),
@@ -404,7 +212,7 @@ class SpiderRepository(
             Diagnostics.log("spider", "${site.name} JAR 失败：${it.message}")
             return Result.failure(it)
         }
-        return client.call(
+        return transport.call(
             jarPath = jar.path,
             sha256 = jar.sha256,
             api = site.api,
@@ -434,198 +242,8 @@ class SpiderRepository(
         }
     }
 
-    private fun parseHome(site: SiteConfig, raw: String, vodRaw: String?): HomeFeed {
-        val root = root(raw)
-        val categories = root.array("class").orEmpty().mapNotNull { element ->
-            val obj = element as? JsonObject ?: return@mapNotNull null
-            val id = obj.str("type_id", "typeId") ?: return@mapNotNull null
-            Category(id, obj.str("type_name", "typeName") ?: id, parseFilters(root, id))
-        }
-        val homeItems = root.array("list").orEmpty().mapNotNull { it.toItem(site) }
-        val vodItems = vodRaw?.let { homeRaw ->
-            runCatching {
-                root(homeRaw).array("list").orEmpty().mapNotNull { it.toItem(site) }
-            }.getOrDefault(emptyList())
-        }.orEmpty()
-        val items = (homeItems + vodItems).distinctBy { it.id }
-        val sections = items.groupBy { it.typeName ?: "推荐" }
-            .map { (title, list) -> FeedSection(title, list) }
-        return HomeFeed(
-            siteKey = site.key,
-            siteName = site.name,
-            categories = categories,
-            sections = sections,
-            banner = items.firstOrNull(),
-        )
-    }
-
-    private fun parseFilters(root: JsonObject, typeId: String): List<FilterGroup> {
-        // 标准 TVBox 把 filters 挂在 class[].filters；少数源用根级 filters 映射。
-        val element = root["filters"] ?: root.array("class").orEmpty()
-            .filterIsInstance<JsonObject>()
-            .firstOrNull { it.str("type_id") == typeId }
-            ?.get("filters")
-            ?: return emptyList()
-        val groups = when (element) {
-            is JsonArray -> element
-            is JsonObject -> when (val entry = element[typeId]) {
-                is JsonArray -> entry
-                is JsonObject -> (entry["value"] as? JsonArray) ?: return emptyList()
-                else -> return emptyList()
-            }
-            else -> return emptyList()
-        }
-        return groups.mapNotNull { group ->
-            val obj = group as? JsonObject ?: return@mapNotNull null
-            val key = obj.str("key") ?: return@mapNotNull null
-            val name = obj.str("name") ?: key
-            val values = obj.array("value").orEmpty().mapNotNull { item ->
-                val valueObj = item as? JsonObject ?: return@mapNotNull null
-                val valueName = valueObj.str("n", "name") ?: return@mapNotNull null
-                FilterValue(valueName, valueObj.str("v", "value") ?: "")
-            }
-            if (values.isEmpty()) null else FilterGroup(key, name, values)
-        }
-    }
-
-    private fun parseDetail(site: SiteConfig, raw: String, fallbackId: String): MediaDetail {
-        val root = root(raw)
-        val obj = root.array("list").orEmpty().firstOrNull() as? JsonObject
-            ?: error("Spider 详情为空")
-        val item = obj.toItem(site) ?: MediaItem(
-            id = fallbackId,
-            name = obj.str("vod_name", "name") ?: fallbackId,
-            siteKey = site.key,
-            siteName = site.name,
-        )
-        val playFrom = obj.str("vod_play_from")?.split("$$$").orEmpty()
-        val playUrl = obj.str("vod_play_url")?.split("$$$").orEmpty()
-        val groups = mutableListOf<String>()
-        val episodes = mutableListOf<Episode>()
-        playUrl.forEachIndexed { index, block ->
-            val group = playFrom.getOrNull(index)?.trim()?.takeIf { it.isNotBlank() }
-                ?: "线路${index + 1}"
-            groups += group
-            block.split("#").forEach { entry ->
-                val text = entry.trim()
-                if (text.isBlank()) return@forEach
-                // 与 FongMi 一致：`名称$地址`，没有 `$` 时整条就是地址；limit=2 避免地址里的 $ 被截断
-                val parts = text.split("$", limit = 2)
-                val url = if (parts.size > 1) parts[1].trim() else text
-                if (url.isBlank()) return@forEach
-                val name = if (parts.size > 1) parts[0].trim() else ""
-                episodes += Episode(
-                    name.ifBlank { "第${episodes.size + 1}集" },
-                    url,
-                    group,
-                )
-            }
-        }
-        return MediaDetail(
-            item = item,
-            content = obj.str("vod_content")?.replace(Regex("<[^>]+>"), ""),
-            director = obj.str("vod_director"),
-            actors = obj.str("vod_actor"),
-            playGroups = groups.distinct(),
-            episodes = episodes,
-        )
-    }
-
-    private fun root(raw: String): JsonObject =
-        json.parseToJsonElement(raw).jsonObject
-
-    private fun JsonElement.toItem(site: SiteConfig): MediaItem? {
-        val obj = this as? JsonObject ?: return null
-        val id = obj.str("vod_id", "id", "vodId") ?: return null
-        val name = obj.str("vod_name", "name") ?: return null
-        return MediaItem(
-            id = id,
-            name = name,
-            siteKey = site.key,
-            siteName = site.name,
-            poster = obj.str(
-                "vod_pic", "pic", "vodPic",
-                "vod_pic_url", "vodPicUrl",
-                "vod_image", "vodImg",
-                "vod_pic_thumb", "vodPicThumb",
-                "vod_pic_m", "vodPicM",
-            )?.normalizeImage(site.api),
-            remarks = obj.str("vod_remarks", "remarks"),
-            year = obj.str("vod_year", "year"),
-            area = obj.str("vod_area", "area"),
-            typeName = obj.str("type_name", "typeName"),
-            score = obj.str("vod_score", "score"),
-            artSeed = (name.hashCode() and 0x7fffffff) % 97,
-        )
-    }
-
-    /** 图片 URL 规范化：补全协议相对/站内相对地址，过滤占位与非法 data: MIME。 */
-    private fun String.normalizeImage(api: String = ""): String? {
-        val raw = trim()
-        if (raw.isBlank()) return null
-        val lowered = raw.lowercase()
-        if (lowered in INVALID_PIC_PLACEHOLDERS) return null
-        if (lowered.startsWith("data:")) {
-            if (lowered.startsWith("data:image/")) return raw
-            return null
-        }
-        // 协议相对地址（//img.example.com/a.jpg）补成 https
-        if (raw.startsWith("//")) return "https:$raw"
-        if (!lowered.startsWith("http://") && !lowered.startsWith("https://") && !lowered.startsWith("file://")) {
-            // 站内相对路径：按接口域名补全；补不了才留空让 UI 显示 PosterArt
-            if (raw.startsWith("/")) {
-                apiOrigin(api)?.let { return it + raw }
-            }
-            return null
-        }
-        return raw
-    }
-
-    private fun apiOrigin(api: String): String? = runCatching {
-        val uri = java.net.URI(api)
-        val scheme = uri.scheme ?: return@runCatching null
-        val host = uri.host ?: return@runCatching null
-        "$scheme://$host"
-    }.getOrNull()
-
     private companion object {
-        val INVALID_PIC_PLACEHOLDERS = setOf(
-            "null", "none", "无", "暂无", "/", "http://", "https://",
-            "http://null", "https://null",
-        )
-
         /** JS 源首次初始化需要下载脚本并建 QuickJS 上下文，给足时间。 */
         const val JS_TIMEOUT_MS = 45_000L
-    }
-
-    private fun JsonObject.array(key: String): JsonArray? = this[key] as? JsonArray
-
-    private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
-
-    private fun JsonObject.str(vararg keys: String): String? = keys.firstNotNullOfOrNull { key ->
-        val value = this[key] as? JsonPrimitive ?: return@firstNotNullOfOrNull null
-        value.content.takeIf { it.isNotBlank() && !it.equals("null", true) }
-    }
-
-    private fun JsonObject.int(key: String): Int =
-        (this[key] as? JsonPrimitive)?.content?.trim()?.toIntOrNull() ?: 0
-
-    private fun JsonObject.headers(): Map<String, String> = buildMap {
-        forEach { (key, value) ->
-            val text = (value as? JsonPrimitive)?.content ?: return@forEach
-            if (key.isNotBlank() && text.isNotBlank()) put(key, text)
-        }
-    }
-
-    private fun looksDirect(url: String): Boolean {
-        val path = url.substringBefore('?').substringBefore('#').lowercase()
-        return path.endsWith(".m3u8") ||
-            path.endsWith(".mp4") ||
-            path.endsWith(".flv") ||
-            path.endsWith(".mkv") ||
-            path.endsWith(".ts") ||
-            url.startsWith("rtmp://") ||
-            url.startsWith("rtsp://") ||
-            url.startsWith("udp://")
     }
 }

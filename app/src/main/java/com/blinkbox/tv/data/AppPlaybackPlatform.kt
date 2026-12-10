@@ -45,5 +45,5 @@ class AppPlaybackPlatform(
     override fun normalizeUrl(url: String): String = com.github.catvod.Proxy.normalize(url)
 
     override suspend fun purify(source: PlaybackSource): PlaybackSource =
-        M3u8Purify.wrap(api, spider, source)
+        M3u8Purify.wrap(api, spider, source) { com.github.catvod.Proxy.getPort() }
 }

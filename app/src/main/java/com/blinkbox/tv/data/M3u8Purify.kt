@@ -25,6 +25,7 @@ object M3u8Purify {
         api: TvBoxApi,
         spider: SpiderRepository,
         source: PlaybackSource,
+        proxyPort: () -> Int,
     ): PlaybackSource {
         if (!isM3u8(source.url)) return source
         if (source.url.startsWith("http://127.0.0.1") || source.url.startsWith("http://localhost")) {
@@ -51,7 +52,7 @@ object M3u8Purify {
         Diagnostics.log("m3u8", "去广告完成，删除 ${M3u8.currentAdCount} 个分片")
         return source.copy(
             // 保留 .m3u8 后缀，ExoPlayer 才能按 HLS 解析本地地址
-            url = "http://127.0.0.1:${com.github.catvod.Proxy.getPort()}/proxyM3u8/playlist.m3u8?k=$key",
+            url = "http://127.0.0.1:${proxyPort()}/proxyM3u8/playlist.m3u8?k=$key",
         )
     }
 }

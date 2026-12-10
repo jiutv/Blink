@@ -12,6 +12,8 @@ import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
 import android.util.Log
+import com.blinkbox.tv.data.SpiderTransport
+import com.blinkbox.tv.ipc.SpiderProtocol
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.UUID
 import kotlin.coroutines.resume
@@ -21,7 +23,7 @@ import kotlin.coroutines.resume
  *
  * 进程死亡（被看门狗结束、OOM、崩溃）时自动重绑一次，避免用户手动重试。
  */
-class SpiderClient(private val context: Context) {
+class SpiderClient(private val context: Context) : SpiderTransport {
 
     /** 主进程 UI 实现方：收到 JAR 对话框请求后渲染界面并回传用户事件。 */
     interface DialogListener {
@@ -39,14 +41,14 @@ class SpiderClient(private val context: Context) {
         fun close()
     }
 
-    suspend fun call(
+    override suspend fun call(
         jarPath: String,
-        sha256: String? = null,
+        sha256: String?,
         api: String,
         extend: String,
         action: String,
-        configure: Bundle.() -> Unit = {},
-        timeoutMs: Long = TIMEOUT_MS,
+        configure: Bundle.() -> Unit,
+        timeoutMs: Long,
     ): Result<String> {
         var lastError: Throwable? = null
         for (attempt in 0 until MAX_ATTEMPTS) {
@@ -61,10 +63,10 @@ class SpiderClient(private val context: Context) {
     }
 
     /** 无需加载 JAR/JS 的进程内工具调用（如把 m3u8 内容存入代理服务）。 */
-    suspend fun callUtility(
+    override suspend fun callUtility(
         action: String,
-        timeoutMs: Long = UTILITY_TIMEOUT_MS,
-        configure: Bundle.() -> Unit = {},
+        timeoutMs: Long,
+        configure: Bundle.() -> Unit,
     ): Result<String> = call(
         jarPath = "",
         sha256 = "",
@@ -315,8 +317,8 @@ class SpiderClient(private val context: Context) {
 
     companion object {
         const val TAG = "BlinkSpiderClient"
-        const val TIMEOUT_MS = 25_000L
-        const val UTILITY_TIMEOUT_MS = 8_000L
+        const val TIMEOUT_MS = SpiderTransport.DEFAULT_TIMEOUT_MS
+        const val UTILITY_TIMEOUT_MS = SpiderTransport.DEFAULT_UTILITY_TIMEOUT_MS
         const val MAX_ATTEMPTS = 2
         const val WATCHDOG_MARGIN_MS = 1_000L
         const val MIN_DEADLINE_MS = 3_000L
