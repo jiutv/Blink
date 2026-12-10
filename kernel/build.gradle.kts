@@ -20,6 +20,10 @@ kotlin {
 dependencies {
     api(libs.kotlinx.serialization.json)
     api(libs.kotlinx.coroutines.core)
+    // TvBoxApi / DohResolver / ProxyRules 已迁入本模块，网络类型出现在公开 API 中
+    api(libs.okhttp)
+    implementation(libs.okhttp.dnsoverhttps)
+    implementation(libs.jsoup)
 
     testImplementation("junit:junit:4.13.2")
 }
