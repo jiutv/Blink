@@ -236,10 +236,12 @@ fun BlinkBoxTheme(settings: AppSettings, content: @Composable () -> Unit) {
         else -> isSystemInDarkTheme()
     }
     val colors = if (dark) DarkBlinkColors else LightBlinkColors
+    // AppSettings 在 :kernel 模块，跨模块 public 属性无法智能转换，先取到局部变量
+    val customPrimaryHex = settings.customPrimaryHex
     // ── 动态 accent palette：预设 or 自定义 Harmony ──
     val accent = when {
-        settings.useCustomAccent && settings.customPrimaryHex != null -> {
-            val base = settings.customPrimaryHex.toColorSafe() ?: AccentPalettes.first().primary
+        settings.useCustomAccent && customPrimaryHex != null -> {
+            val base = customPrimaryHex.toColorSafe() ?: AccentPalettes.first().primary
             val harmony = try { Harmony.valueOf(settings.customHarmony) } catch (_: Exception) { Harmony.MONO }
             base.buildPalette(harmony)
         }
