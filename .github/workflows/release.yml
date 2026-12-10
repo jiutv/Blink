@@ -3,6 +3,12 @@ name: Release APK
 on:
   push:
     branches: [ main ]
+    paths-ignore:
+      - '**.md'
+      - '.github/**'
+      - 'scripts/**'
+      - 'ui-preview/**'
+      - '.trae-**'
   workflow_dispatch:
     inputs:
       versionName:
