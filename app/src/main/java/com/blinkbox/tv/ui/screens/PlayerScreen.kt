@@ -76,7 +76,6 @@ import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.ChevronUp
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Pause
@@ -1902,131 +1901,20 @@ fun PlayerScreen(
                         )
                     }
 
-                    // 轻点画面：切换播放状态；长按切换控制层显示
+                    // 轻点画面：显示/隐藏控制层（默认自动隐藏）
                     Box(
                         Modifier
                             .matchParentSize()
                             .pointerInput(screenLocked, settingsOpen, episodesOpen, sourcesOpen, fullscreen) {
-                                detectTapGestures(
-                                    onTap = {
-                                        if ((!fullscreen || isPortraitVideo) && !screenLocked && !settingsOpen && !episodesOpen && !sourcesOpen) {
-                                            // 竖屏小窗：轻点切换播放/暂停（核心诉求）
-                                            if (!fullscreen && isPortraitVideo) {
-                                                touchControls()
-                                                if (player.isPlaying) player.pause() else player.play()
-                                            } else {
-                                                touchControls()
-                                                controlsVisible = !controlsVisible
-                                            }
-                                        }
-                                    },
-                                    onLongPress = {
-                                        if ((!fullscreen || isPortraitVideo) && !screenLocked && !settingsOpen && !episodesOpen && !sourcesOpen) {
-                                            touchControls()
-                                            controlsVisible = !controlsVisible
-                                        }
-                                    },
-                                )
+                                detectTapGestures {
+                                    if ((!fullscreen || isPortraitVideo) && !screenLocked && !settingsOpen && !episodesOpen && !sourcesOpen) {
+                                        // 先刷新计时，再切换显示状态；显示后 3 秒会自动收起
+                                        touchControls()
+                                        controlsVisible = !controlsVisible
+                                    }
+                                }
                             },
                     )
-
-                    // ── 竖屏视频专用浮层：进度条 + 播放/全屏 ──
-                    if (!fullscreen && isPortraitVideo && !isLive) {
-                        val posMs = playPosition.toLong()
-                        val durMs = playDuration.toLong()
-                        val progressFrac = if (durMs > 0) (posMs.toFloat() / durMs).coerceIn(0f, 1f) else 0f
-                        val buffFrac = if (durMs > 0) (playBuffered.toFloat() / durMs).coerceIn(0f, 1f) else 0f
-
-                        // 顶部浮层：时间 + 细进度条（始终可见，视频上直接显示）
-                        Row(
-                            Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
-                                    ),
-                                )
-                                .padding(start = 10.dp, end = 10.dp, top = 28.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = formatTime(playPosition),
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(1.5.dp))
-                                    .background(Color.White.copy(alpha = 0.25f)),
-                            ) {
-                                Box(
-                                    Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(buffFrac)
-                                        .background(Color.White.copy(alpha = 0.35f)),
-                                )
-                                Box(
-                                    Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(progressFrac)
-                                        .background(accent.primary),
-                                )
-                            }
-                            Text(
-                                text = formatTime(playDuration),
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-
-                        // 左下：播放/暂停、右下：全屏（controlsVisible 时淡入，方便长按调出控制层）
-                        AnimatedVisibility(
-                            visible = controlsVisible,
-                            enter = fadeIn(tween(180)),
-                            exit = fadeOut(tween(180)),
-                        ) {
-                            Row(
-                                Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(start = 12.dp, bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ControlCircularButton(
-                                    icon = if (playIsPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDesc = if (playIsPlaying) "暂停" else "播放",
-                                    onClick = {
-                                        touchControls()
-                                        if (player.isPlaying) player.pause() else player.play()
-                                    },
-                                    onLongClick = startTempSpeed,
-                                )
-                            }
-                        }
-                        AnimatedVisibility(
-                            visible = controlsVisible,
-                            enter = fadeIn(tween(180)),
-                            exit = fadeOut(tween(180)),
-                        ) {
-                            Row(
-                                Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(end = 12.dp, bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ControlCircularButton(
-                                    icon = Icons.Rounded.Fullscreen,
-                                    contentDesc = "全屏",
-                                    onClick = { touchControls(); toggleFullscreen() },
-                                )
-                            }
-                        }
-                    }
 
                     if (showOsd && !screenLocked) {
                         PlaybackInfoOsd(
@@ -2104,9 +1992,9 @@ fun PlayerScreen(
                         }
                     }
 
-                    // 自定义底部控制栏（淡入淡出）—— 竖屏小窗用视频区浮层，这里跳过
+                    // 自定义底部控制栏（淡入淡出）
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = controlsVisible && (!fullscreen || isPortraitVideo) && !(isPortraitVideo && !fullscreen),
+                        visible = controlsVisible && (!fullscreen || isPortraitVideo),
                         enter = fadeIn(tween(180)),
                         exit = fadeOut(tween(180)),
                         modifier = Modifier.align(Alignment.BottomCenter),
@@ -2166,53 +2054,6 @@ fun PlayerScreen(
                             showSettings = false,
                             onStartTempSpeed = startTempSpeed,
                             onStopTempSpeed = stopTempSpeed,
-                        )
-                    }
-                }
-
-                // ── 竖屏小窗：视频下方黑色圆角选集条 ──
-                if (!fullscreen && isPortraitVideo && !isLive && episodes.isNotEmpty()) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color.Black.copy(alpha = 0.82f))
-                            .clickable(
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() },
-                            ) {
-                                touchControls()
-                                episodesOpen = true
-                            }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = buildString {
-                                    append("选集")
-                                    item.remarks?.takeIf { it.isNotBlank() && it.length <= 8 }?.let {
-                                        append(" · ").append(it)
-                                    }
-                                    if (episodes.isNotEmpty()) {
-                                        append(" · 全").append(episodes.size).append("集")
-                                    }
-                                },
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronUp,
-                            contentDescription = "选集",
-                            tint = Color.White.copy(alpha = 0.75f),
-                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
