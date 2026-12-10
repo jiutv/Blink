@@ -1901,14 +1901,28 @@ fun PlayerScreen(
                     Box(
                         Modifier
                             .matchParentSize()
-                            .pointerInput(screenLocked, settingsOpen, episodesOpen, sourcesOpen, fullscreen) {
-                                detectTapGestures {
-                                    if ((!fullscreen || isPortraitVideo) && !screenLocked && !settingsOpen && !episodesOpen && !sourcesOpen) {
-                                        // 先刷新计时，再切换显示状态；显示后 3 秒会自动收起
+                            .pointerInput(screenLocked, settingsOpen, episodesOpen, sourcesOpen, fullscreen, isPortraitVideo) {
+                                detectTapGestures(
+                                    onTap = {
+                                        if (screenLocked || settingsOpen || episodesOpen || sourcesOpen) return@detectTapGestures
                                         touchControls()
-                                        controlsVisible = !controlsVisible
-                                    }
-                                }
+                                        if (fullscreen && isPortraitVideo) {
+                                            // 竖屏全屏：点击直接暂停/播放
+                                            if (player.isPlaying) player.pause() else player.play()
+                                        } else {
+                                            // 详情页/横屏全屏：点击切换控制层
+                                            controlsVisible = !controlsVisible
+                                        }
+                                    },
+                                    onLongPress = {
+                                        if (screenLocked || settingsOpen || episodesOpen || sourcesOpen) return@detectTapGestures
+                                        if (fullscreen && isPortraitVideo) {
+                                            // 竖屏全屏：长按切换控制层显隐
+                                            touchControls()
+                                            controlsVisible = !controlsVisible
+                                        }
+                                    },
+                                )
                             },
                     )
 
@@ -1931,7 +1945,7 @@ fun PlayerScreen(
                     }
 
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = controlsVisible && (!fullscreen || isPortraitVideo),
+                        visible = controlsVisible && !fullscreen,
                         enter = fadeIn(tween(180)),
                         exit = fadeOut(tween(180)),
                         modifier = Modifier.align(Alignment.TopStart),
@@ -1988,69 +2002,203 @@ fun PlayerScreen(
                         }
                     }
 
-                    // 自定义底部控制栏（淡入淡出）
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = controlsVisible && (!fullscreen || isPortraitVideo),
-                        enter = fadeIn(tween(180)),
-                        exit = fadeOut(tween(180)),
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    ) {
-                        PlayerControlBar(
-                            positionMs = if (tsActive) tsPositionMs.toInt() else playPosition,
-                            durationMs = if (tsActive) tsDurationMs.toInt() else playDuration,
-                            bufferedMs = if (tsActive) tsDurationMs.toInt() else playBuffered,
-                            netSpeedBps = 0L,
-                            isPlaying = playIsPlaying,
-                            accent = accent.primary,
-                            isLive = barLive,
-                            timeshiftStartMs = if (tsActive) tsWindowStart else 0L,
-                            speed = speed,
-                            subtitlesOn = subtitles,
-                            hasPrev = index > 0,
-                            hasNext = index < episodes.lastIndex,
-                            onUserInteraction = { touchControls() },
-                            onSeek = {
-                                touchControls()
-                                if (tsActive) seekTimeshift(it.toLong()) else player.seekTo(it.toLong())
-                            },
-                            onPlayPause = {
-                                touchControls()
-                                if (player.isPlaying) player.pause() else player.play()
-                            },
-                            onSeekBack10 = {
-                                if (tsActive) {
-                                    seekTimeshift(tsPositionMs - 10000L)
-                                } else {
-                                    player.seekTo((player.currentPosition - 10000L).coerceAtLeast(0L))
-                                }
-                            },
-                            onSeekForward10 = {
-                                if (tsActive) {
-                                    seekTimeshift(tsPositionMs + 10000L)
-                                } else {
-                                    val target = player.currentPosition + 10000L
-                                    if (playDuration > 0) {
-                                        target.coerceAtMost(playDuration.toLong())
-                                    } else {
-                                        target
-                                    }.let { player.seekTo(it) }
-                                }
-                            },
-                            onPrev = { if (index > 0) switchEpisodeIndex(index - 1) },
-                            onNext = { if (index < episodes.lastIndex) switchEpisodeIndex(index + 1) },
-                            onToggleSubtitles = if (isLive) null else ({ toggleSubtitles() }),
-                            onOpenEpisodes = if (!isLive && episodes.isNotEmpty()) {
-                                ({ touchControls(); episodesOpen = true })
-                            } else {
-                                null
-                            },
-                            onToggleFullscreen = { toggleFullscreen() },
-                            showExitIcon = fullscreen,
-                            onOpenSettings = { touchControls(); settingsOpen = true },
-                            showSettings = false,
-                            onStartTempSpeed = startTempSpeed,
-                            onStopTempSpeed = stopTempSpeed,
+                    // ── 竖屏全屏专用浮层（顶部进度条 + 左下播放 + 右下全屏 + 底部选集条） ──
+                    if (fullscreen && isPortraitVideo && !screenLocked) {
+                        val posMs = (if (tsActive) tsPositionMs.toInt() else playPosition).coerceAtLeast(0)
+                        val durMs = (if (tsActive) tsDurationMs.toInt() else playDuration).coerceAtLeast(0)
+                        val bufMs = if (tsActive) tsDurationMs.toInt() else playBuffered
+                        val progressFrac = if (durMs > 0) (posMs.toFloat() / durMs).coerceIn(0f, 1f) else 0f
+                        val buffFrac = if (durMs > 0) (bufMs.toFloat() / durMs).coerceIn(0f, 1f) else 0f
+
+                        // 顶部细进度条（始终可见）
+                        Row(
+                            Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
+                                    ),
+                                )
+                                .statusBarsPadding()
+                                .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = formatTime(posMs),
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(1.5.dp))
+                                    .background(Color.White.copy(alpha = 0.25f)),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(buffFrac)
+                                        .background(Color.White.copy(alpha = 0.35f)),
+                                )
+                                Box(
+                                    Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(progressFrac)
+                                        .background(accent.primary),
+                                )
+                            }
+                            Text(
+                                text = formatTime(durMs),
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+
+                        // 左下：播放/暂停、右下：退出全屏（controlsVisible 时淡入）
+                        val overlayAlpha by animateFloatAsState(
+                            targetValue = if (controlsVisible) 1f else 0f,
+                            animationSpec = tween(180),
+                            label = "pfsAlpha",
                         )
+                        Row(
+                            Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 16.dp, bottom = 90.dp)
+                                .alpha(overlayAlpha),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ControlCircularButton(
+                                icon = if (playIsPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDesc = if (playIsPlaying) "暂停" else "播放",
+                                onClick = {
+                                    touchControls()
+                                    if (player.isPlaying) player.pause() else player.play()
+                                },
+                                onLongClick = startTempSpeed,
+                            )
+                        }
+                        Row(
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 16.dp, bottom = 90.dp)
+                                .alpha(overlayAlpha),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ControlCircularButton(
+                                icon = Icons.Rounded.FullscreenExit,
+                                contentDesc = "退出全屏",
+                                onClick = { touchControls(); toggleFullscreen() },
+                            )
+                        }
+
+                        // 底部选集条（始终可见，黑圆角）
+                        if (!isLive && episodes.isNotEmpty()) {
+                            Row(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(Color.Black.copy(alpha = 0.82f))
+                                    .clickable(
+                                        indication = null,
+                                        interactionSource = remember { MutableInteractionSource() },
+                                    ) {
+                                        touchControls()
+                                        episodesOpen = true
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = buildString {
+                                        append("选集")
+                                        item.remarks?.takeIf { it.isNotBlank() && it.length <= 8 }
+                                            ?.let { append(" · ").append(it) }
+                                        append(" · 全").append(episodes.size).append("集")
+                                    },
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ExpandLess,
+                                    contentDescription = "选集",
+                                    tint = Color.White.copy(alpha = 0.75f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        // 其他分支（详情页竖屏 + 非竖屏全屏）保持原 PlayerControlBar
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = controlsVisible && (!fullscreen || isPortraitVideo),
+                            enter = fadeIn(tween(180)),
+                            exit = fadeOut(tween(180)),
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                        ) {
+                            PlayerControlBar(
+                                positionMs = if (tsActive) tsPositionMs.toInt() else playPosition,
+                                durationMs = if (tsActive) tsDurationMs.toInt() else playDuration,
+                                bufferedMs = if (tsActive) tsDurationMs.toInt() else playBuffered,
+                                netSpeedBps = 0L,
+                                isPlaying = playIsPlaying,
+                                accent = accent.primary,
+                                isLive = barLive,
+                                timeshiftStartMs = if (tsActive) tsWindowStart else 0L,
+                                speed = speed,
+                                subtitlesOn = subtitles,
+                                hasPrev = index > 0,
+                                hasNext = index < episodes.lastIndex,
+                                onUserInteraction = { touchControls() },
+                                onSeek = {
+                                    touchControls()
+                                    if (tsActive) seekTimeshift(it.toLong()) else player.seekTo(it.toLong())
+                                },
+                                onPlayPause = {
+                                    touchControls()
+                                    if (player.isPlaying) player.pause() else player.play()
+                                },
+                                onSeekBack10 = {
+                                    if (tsActive) {
+                                        seekTimeshift(tsPositionMs - 10000L)
+                                    } else {
+                                        player.seekTo((player.currentPosition - 10000L).coerceAtLeast(0L))
+                                    }
+                                },
+                                onSeekForward10 = {
+                                    if (tsActive) {
+                                        seekTimeshift(tsPositionMs + 10000L)
+                                    } else {
+                                        val target = player.currentPosition + 10000L
+                                        if (playDuration > 0) {
+                                            target.coerceAtMost(playDuration.toLong())
+                                        } else {
+                                            target
+                                        }.let { player.seekTo(it) }
+                                    }
+                                },
+                                onPrev = { if (index > 0) switchEpisodeIndex(index - 1) },
+                                onNext = { if (index < episodes.lastIndex) switchEpisodeIndex(index + 1) },
+                                onToggleSubtitles = if (isLive) null else ({ toggleSubtitles() }),
+                                onOpenEpisodes = if (!isLive && episodes.isNotEmpty()) {
+                                    ({ touchControls(); episodesOpen = true })
+                                } else {
+                                    null
+                                },
+                                onToggleFullscreen = { toggleFullscreen() },
+                                showExitIcon = fullscreen,
+                                onOpenSettings = { touchControls(); settingsOpen = true },
+                                showSettings = false,
+                                onStartTempSpeed = startTempSpeed,
+                                onStopTempSpeed = stopTempSpeed,
+                            )
+                        }
                     }
                 }
 
