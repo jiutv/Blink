@@ -2022,6 +2022,7 @@ fun PlayerScreen(
                                 )
                             }
                         }
+                    }
 
                     if (showOsd && !screenLocked) {
                         PlaybackInfoOsd(
