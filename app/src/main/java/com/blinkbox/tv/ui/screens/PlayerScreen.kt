@@ -1952,6 +1952,66 @@ fun PlayerScreen(
                             subtitlesOn = subtitles,
                             hasPrev = index > 0,
                             hasNext = index < episodes.lastIndex,
+                            introSkipMs = introSkipMs,
+                            outroSkipMs = outroSkipMs,
+                            onSetIntroSkip = {
+                                touchControls()
+                                val pos = player.currentPosition.coerceAtLeast(0L)
+                                val limit = opEdLimitMs(playDuration.toLong())
+                                when {
+                                    limit <= 0L -> Unit
+                                    pos < 1000L ->
+                                        android.widget.Toast.makeText(context, "播放 1 秒后再设置片头", android.widget.Toast.LENGTH_SHORT).show()
+                                    pos > limit ->
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "片头只能设在开头 ${formatSkipMillis(limit)} 内",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                    else -> {
+                                        applyIntroSkip(pos)
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "片头已设为 ${formatSkipMillis(pos)}",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                }
+                            },
+                            onResetIntroSkip = {
+                                touchControls()
+                                applyIntroSkip(SKIP_AUTO_MS)
+                                android.widget.Toast.makeText(context, "片头已恢复自动", android.widget.Toast.LENGTH_SHORT).show()
+                            },
+                            onSetOutroSkip = {
+                                touchControls()
+                                val remaining = playDuration.toLong() - player.currentPosition.coerceAtLeast(0L)
+                                val limit = opEdLimitMs(playDuration.toLong())
+                                when {
+                                    limit <= 0L -> Unit
+                                    remaining < 1000L ->
+                                        android.widget.Toast.makeText(context, "请提前一点设置片尾", android.widget.Toast.LENGTH_SHORT).show()
+                                    remaining > limit ->
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "片尾只能设在结尾 ${formatSkipMillis(limit)} 内",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                    else -> {
+                                        applyOutroSkip(remaining)
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "片尾已设为 ${formatSkipMillis(remaining)}",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                }
+                            },
+                            onResetOutroSkip = {
+                                touchControls()
+                                applyOutroSkip(SKIP_AUTO_MS)
+                                android.widget.Toast.makeText(context, "片尾已恢复自动", android.widget.Toast.LENGTH_SHORT).show()
+                            },
                             onUserInteraction = { touchControls() },
                             onSeek = {
                                 touchControls()
@@ -3362,6 +3422,24 @@ private fun PlayerControlBar(
                 )
             }
             Spacer(Modifier.width(4.dp))
+
+            // 片头 / 片尾（非全屏详情页也能设置）
+            if (durationMs > 0 && !isLive) {
+                SkipPointButton(
+                    label = "片头",
+                    valueMs = introSkipMs,
+                    onClick = onSetIntroSkip,
+                    onLongClick = onResetIntroSkip,
+                )
+                Spacer(Modifier.width(6.dp))
+                SkipPointButton(
+                    label = "片尾",
+                    valueMs = outroSkipMs,
+                    onClick = onSetOutroSkip,
+                    onLongClick = onResetOutroSkip,
+                )
+                Spacer(Modifier.width(6.dp))
+            }
 
             onToggleFullscreen?.let { toggle ->
                 ControlCircularButton(
