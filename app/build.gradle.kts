@@ -88,6 +88,8 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // VideoParseRuler 等依赖 android.net.Uri / org.json 的规则用 Robolectric 跑真实现
+        unitTests.isIncludeAndroidResources = true
     }
 
     packaging {
@@ -150,6 +152,7 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
