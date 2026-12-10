@@ -4088,14 +4088,6 @@ private fun decoderLabel(kernel: String, strategy: String): String {
     return "$kernelLabel·$strategyLabel"
 }
 
-@Composable
-
-
-}
-
-    }
-}
-
 /** 换源后在新源里定位同一集：同名 → 同集号 → 名称包含 → 原下标。 */
 private fun findEpisodeIndex(episodes: List<Episode>, wanted: String?, fallback: Int): Int {
     if (episodes.isEmpty()) return fallback.coerceAtLeast(0)
