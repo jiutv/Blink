@@ -74,6 +74,7 @@ android {
         }
     }
 
+    // 显式不使用 toolchain，使用 JAVA_HOME 的 JDK
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
