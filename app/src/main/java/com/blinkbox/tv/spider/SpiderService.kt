@@ -825,25 +825,84 @@ class SpiderService : Service() {
     private fun invokeInit(loader: DexClassLoader) {
         // 兼容老设备 DexClassLoader 异步加载 — 第一次 loadClass 可能 ClassNotFound
         runCatching {
+            val clazz = loadInitClass(loader) ?: run {
+                Log.w(TAG, "Init.init 全部重试失败")
+                return@runCatching
+            }
             var initOk = false
-            repeat(INIT_RETRY_COUNT) { attempt ->
+            for (attempt in 1..INIT_RETRY_COUNT) {
                 try {
-                    val clazz = Class.forName(INIT_CLASS, true, loader)
                     clazz.getMethod("init", Context::class.java).invoke(null, applicationContext)
                     initOk = true
-                    Log.i(TAG, "Init.init 成功（attempt ${attempt + 1}）")
-                    return@repeat
-                } catch (e: ClassNotFoundException) {
-                    Thread.sleep(INIT_RETRY_MS) // Dex 还在后台加载
+                    Log.i(TAG, "Init.init 成功（attempt $attempt）")
+                    break
+                } catch (e: NoSuchMethodException) {
+                    // 部分 JAR 只暴露 Init.get()，需要字段注入（TVBoxOS 的 protected init 路径）
+                    Log.i(TAG, "Init 无 init(Context)，改用字段注入")
+                    break
                 } catch (e: Throwable) {
-                    Log.w(TAG, "Init attempt ${attempt + 1}: ${e.readable()}")
+                    Log.w(TAG, "Init attempt $attempt: ${e.readable()}")
                     Thread.sleep(INIT_RETRY_MS)
                 }
             }
+            if (!initOk) initOk = invokeLegacyInit(clazz, loader)
             if (!initOk) Log.w(TAG, "Init.init 全部重试失败")
         }.onFailure { error ->
             Log.w(TAG, "Init 初始化跳过：${error.readable()}")
         }
+    }
+
+    /** 等待 DexClassLoader 完成加载，返回 Init 类；始终失败返回 null。 */
+    private fun loadInitClass(loader: DexClassLoader): Class<*>? {
+        for (attempt in 1..INIT_RETRY_COUNT) {
+            runCatching { Class.forName(INIT_CLASS, true, loader) }.getOrNull()?.let { return it }
+            Thread.sleep(INIT_RETRY_MS)
+        }
+        return null
+    }
+
+    /**
+     * 兼容只提供 `Init.get()` 的 JAR：创建实例后注入 Context 与 DexClassLoader，
+     * 再调用 JAR 自己的无参初始化钩子。TVBoxOS 对带防护的 JAR 也是这条路径。
+     */
+    private fun invokeLegacyInit(clazz: Class<*>, loader: DexClassLoader): Boolean {
+        val init = runCatching { clazz.getMethod("get").invoke(null) }.getOrNull() ?: return false
+        bindField(clazz, init, Context::class.java, applicationContext, "c")
+        bindField(clazz, init, DexClassLoader::class.java, loader, "")
+        listOf("saveConfig", "replaceCloudDiskNames").forEach { name ->
+            runCatching {
+                clazz.getDeclaredMethod(name).apply { isAccessible = true }.invoke(null)
+            }.onFailure { Log.d(TAG, "Init.$name 跳过：${it.readable()}") }
+        }
+        runCatching {
+            clazz.getMethod("startGoProxy", Context::class.java).invoke(null, applicationContext)
+        }
+        Log.i(TAG, "Init.get() 字段注入完成")
+        return true
+    }
+
+    /** 把 value 注入 target 上所有匹配类型的实例字段，优先使用 preferred 指定的字段名。 */
+    private fun bindField(
+        clazz: Class<*>,
+        target: Any,
+        type: Class<*>,
+        value: Any,
+        preferred: String,
+    ): Boolean {
+        val fields = generateSequence(clazz) { it.superclass }
+            .flatMap { it.declaredFields.asSequence() }
+            .filter { !Modifier.isStatic(it.modifiers) && type.isAssignableFrom(it.type) }
+            .sortedBy { if (it.name == preferred) 0 else 1 }
+            .toList()
+        var bound = false
+        fields.forEach { field ->
+            runCatching {
+                field.isAccessible = true
+                field.set(target, value)
+                bound = true
+            }
+        }
+        return bound
     }
 
     private fun registerProxy(loader: DexClassLoader, key: String) {
