@@ -189,6 +189,13 @@ class SpiderRepository(
         configure: Bundle.() -> Unit,
     ): Result<String> {
         if (!site.isSpider) return Result.failure(IllegalStateException("不是 Spider 站点"))
+        if (site.isPySource) {
+            // Python 源需要 Chaquo + pyramid 运行时；当前版本为 GPL-3.0，
+            // 不引入 AGPL 组件，因此只做识别并给出明确提示，不下载/加载任何 JAR。
+            val message = "「${site.name}」是 Python 脚本源，当前版本未内置 Python 运行时，暂不可用"
+            Diagnostics.log("spider", message)
+            return Result.failure(UnsupportedOperationException(message))
+        }
         if (site.isJsSource) {
             val result = transport.call(
                 jarPath = site.jar.orEmpty(),

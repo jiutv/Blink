@@ -37,6 +37,16 @@ data class SiteConfig(
                 normalized.contains(".js?") ||
                 normalized.contains(".js;")
         }
+
+    /** type 3 且 api 指向 .py 脚本的 Python 源（需要 Chaquo 运行时）。 */
+    val isPySource: Boolean
+        get() {
+            if (!isSpider) return false
+            val normalized = api.trim().lowercase()
+            return normalized.endsWith(".py") ||
+                normalized.contains(".py?") ||
+                normalized.contains(".py;")
+        }
 }
 
 /** 配置仓库（`urls` 聚合）中的一条线路。 */
@@ -100,7 +110,9 @@ data class TvBoxConfig(
             !site.hide && site.api.isNotBlank() && (site.isWebApi || site.isSpider)
         }
         return usable.map { site ->
-            if (site.isSpider && !site.isJsSource && site.jar.isNullOrBlank()) site.copy(jar = spider) else site
+            val needsJar = site.isSpider && !site.isJsSource && !site.isPySource &&
+                site.jar.isNullOrBlank()
+            if (needsJar) site.copy(jar = spider) else site
         }
     }
 }
