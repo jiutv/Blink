@@ -797,7 +797,8 @@ class SpiderService : Service() {
         if (!prepared.add(key)) return
         // Init 阶段可能有网络请求或死循环，用 BootGuard 打点
         BootGuard.beginInit(sha.ifBlank { jar.absolutePath })
-        runCatching { invokeInit(loader) }
+        val guarded = ProtectedJar.check(jar, sha)
+        runCatching { invokeInit(loader, guarded) }
         BootGuard.endInit(sha.ifBlank { jar.absolutePath })
         runCatching { injectProxyPort(loader) }
         registerProxy(loader, key)
@@ -822,27 +823,30 @@ class SpiderService : Service() {
         }
     }
 
-    private fun invokeInit(loader: DexClassLoader) {
+    private fun invokeInit(loader: DexClassLoader, guarded: Boolean) {
         // 兼容老设备 DexClassLoader 异步加载 — 第一次 loadClass 可能 ClassNotFound
         runCatching {
             val clazz = loadInitClass(loader) ?: run {
                 Log.w(TAG, "Init.init 全部重试失败")
                 return@runCatching
             }
-            var initOk = false
-            for (attempt in 1..INIT_RETRY_COUNT) {
-                try {
-                    clazz.getMethod("init", Context::class.java).invoke(null, applicationContext)
-                    initOk = true
-                    Log.i(TAG, "Init.init 成功（attempt $attempt）")
-                    break
-                } catch (e: NoSuchMethodException) {
-                    // 部分 JAR 只暴露 Init.get()，需要字段注入（TVBoxOS 的 protected init 路径）
-                    Log.i(TAG, "Init 无 init(Context)，改用字段注入")
-                    break
-                } catch (e: Throwable) {
-                    Log.w(TAG, "Init attempt $attempt: ${e.readable()}")
-                    Thread.sleep(INIT_RETRY_MS)
+            // 带防护的 JAR 一旦走 init(Context) 可能直接 killProcess，先走字段注入
+            var initOk = guarded && invokeLegacyInit(clazz, loader)
+            if (!initOk) {
+                for (attempt in 1..INIT_RETRY_COUNT) {
+                    try {
+                        clazz.getMethod("init", Context::class.java).invoke(null, applicationContext)
+                        initOk = true
+                        Log.i(TAG, "Init.init 成功（attempt $attempt）")
+                        break
+                    } catch (e: NoSuchMethodException) {
+                        // 部分 JAR 只暴露 Init.get()，需要字段注入（TVBoxOS 的 protected init 路径）
+                        Log.i(TAG, "Init 无 init(Context)，改用字段注入")
+                        break
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "Init attempt $attempt: ${e.readable()}")
+                        Thread.sleep(INIT_RETRY_MS)
+                    }
                 }
             }
             if (!initOk) initOk = invokeLegacyInit(clazz, loader)
@@ -867,8 +871,12 @@ class SpiderService : Service() {
      */
     private fun invokeLegacyInit(clazz: Class<*>, loader: DexClassLoader): Boolean {
         val init = runCatching { clazz.getMethod("get").invoke(null) }.getOrNull() ?: return false
+        val dexLoader = runCatching {
+            val native = clazz.classLoader.loadClass("com.github.catvod.spider.DexNative")
+            native.getMethod("getLoader", Any::class.java).invoke(null, applicationContext) as? DexClassLoader
+        }.getOrNull() ?: loader
         bindField(clazz, init, Context::class.java, applicationContext, "c")
-        bindField(clazz, init, DexClassLoader::class.java, loader, "")
+        bindField(clazz, init, DexClassLoader::class.java, dexLoader, "")
         listOf("saveConfig", "replaceCloudDiskNames").forEach { name ->
             runCatching {
                 clazz.getDeclaredMethod(name).apply { isAccessible = true }.invoke(null)
