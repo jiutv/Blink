@@ -76,7 +76,90 @@ class ConfigRepository(
         val raw: String,
         val etag: String?,
         val notModified: Boolean,
+        val code: Int = 0,
+        val bytes: Int = 0,
+        val preview: String = "",
     )
+
+    /** 站点检测用的一次只读探测结果：不落盘、不改全局配置。 */
+    data class Inspection(
+        val resolvedUrl: String,
+        val code: Int = 0,
+        val bytes: Int = 0,
+        val costMs: Long = 0L,
+        val preview: String = "",
+        val notModified: Boolean = false,
+        val siteCount: Int = 0,
+        val liveCount: Int = 0,
+        val parseCount: Int = 0,
+        val depotLineCount: Int = 0,
+        val error: Throwable? = null,
+    )
+
+    /**
+     * 只拉取并解析配置，不写 DataStore、不应用 hosts / headers。
+     * 直播源不做 JSON 解析，只确认能取到文本。
+     */
+    suspend fun inspect(url: String, isLive: Boolean = false): Inspection {
+        val started = System.currentTimeMillis()
+        val resolved = ConfigCodec.resolve(url)
+        if (isLive) {
+            val text = runCatching { api.fetchText(resolved.url).getOrThrow() }.getOrNull()
+            val cost = System.currentTimeMillis() - started
+            return Inspection(
+                resolvedUrl = resolved.url,
+                code = if (text != null) 200 else 0,
+                bytes = text?.toByteArray()?.size ?: 0,
+                costMs = cost,
+                preview = ProbeRules.preview(text),
+                error = if (text.isNullOrBlank()) IllegalStateException("直播源返回空内容") else null,
+            )
+        }
+        val fetched = try {
+            fetch(resolved, null).getOrThrow()
+        } catch (error: Throwable) {
+            return Inspection(
+                resolvedUrl = resolved.url,
+                costMs = System.currentTimeMillis() - started,
+                error = error,
+            )
+        }
+        val raw = fetched.raw.orEmpty()
+        val cost = System.currentTimeMillis() - started
+        val result = withContext(Dispatchers.Default) {
+            runCatching {
+                val decoded = ConfigCodec.decode(raw, resolved.key)
+                ConfigParser.parse(decoded, resolved.url)
+            }
+        }
+        return result.fold(
+            onSuccess = { config ->
+                Inspection(
+                    resolvedUrl = resolved.url,
+                    code = fetched.code,
+                    bytes = fetched.bytes.takeIf { it > 0 } ?: raw.toByteArray().size,
+                    costMs = cost,
+                    preview = fetched.preview.ifBlank { ProbeRules.preview(raw) },
+                    notModified = fetched.notModified,
+                    siteCount = config.remoteSites.size + config.spiderSites.size,
+                    liveCount = config.lives.size,
+                    parseCount = config.parses.size,
+                    depotLineCount = config.depotLines.size,
+                )
+            },
+            onFailure = { error ->
+                Inspection(
+                    resolvedUrl = resolved.url,
+                    code = fetched.code,
+                    bytes = fetched.bytes.takeIf { it > 0 } ?: raw.toByteArray().size,
+                    costMs = cost,
+                    preview = fetched.preview.ifBlank { ProbeRules.preview(raw) },
+                    notModified = fetched.notModified,
+                    error = error,
+                )
+            },
+        )
+    }
 
     private data class LoadedLine(
         val line: ConfigLine,
@@ -273,7 +356,14 @@ class ConfigRepository(
                     }
                     else -> {
                         val response = api.fetchConfigRaw(resolved.url, etag).getOrThrow()
-                        Fetched(response.raw.orEmpty(), response.etag, response.notModified)
+                        Fetched(
+                            raw = response.raw.orEmpty(),
+                            etag = response.etag,
+                            notModified = response.notModified,
+                            code = response.code,
+                            bytes = response.bytes,
+                            preview = response.preview,
+                        )
                     }
                 }
             }

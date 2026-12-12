@@ -20,7 +20,6 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlin.io.encoding.Base64
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -31,6 +30,19 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+
+/** 一次真实请求的观测结果，供「站点检测」展示请求参数、实际地址与失败原因。 */
+data class HttpTrace(
+    val method: String = "GET",
+    val url: String = "",
+    val headers: Map<String, String> = emptyMap(),
+    val code: Int = 0,
+    val costMs: Long = 0L,
+    val bytes: Int = 0,
+    val preview: String = "",
+    val errorClass: String = "",
+    val errorMessage: String = "",
+)
 
 /**
  * 一个精简的 TVBox Web API（type 0/1）客户端。
@@ -57,9 +69,22 @@ class TvBoxApi(
         val raw: String?,
         val etag: String?,
         val notModified: Boolean,
+        val code: Int = 0,
+        val bytes: Int = 0,
+        val preview: String = "",
     )
 
+    /** 站点检测用：非空时把每次真实请求回报给调用方。 */
+    @Volatile
+    var trace: ((HttpTrace) -> Unit)? = null
+
     suspend fun fetchConfigRaw(url: String, etag: String?): Result<ConfigFetch> = withContext(Dispatchers.IO) {
+        val started = System.currentTimeMillis()
+        val tracing = trace
+        val requestHeaders = LinkedHashMap<String, String>().apply {
+            put("User-Agent", USER_AGENT)
+            if (!etag.isNullOrBlank()) put("If-None-Match", etag)
+        }
         runResult {
             require(url.isNotBlank()) { "请先填写配置地址" }
             val request = Request.Builder()
@@ -69,15 +94,55 @@ class TvBoxApi(
                 .build()
             client.newCall(request).execute().use { response ->
                 if (response.code == 304) {
-                    ConfigFetch(raw = null, etag = etag, notModified = true)
+                    if (tracing != null) {
+                        tracing(
+                            HttpTrace(
+                                url = url,
+                                headers = requestHeaders,
+                                code = response.code,
+                                costMs = System.currentTimeMillis() - started,
+                            ),
+                        )
+                    }
+                    ConfigFetch(raw = null, etag = etag, notModified = true, code = response.code)
                 } else {
                     check(response.isSuccessful) { "HTTP ${response.code}" }
+                    val body = response.body?.string().orEmpty()
+                    val bytes = body.toByteArray().size
+                    val preview = if (tracing == null) "" else ProbeRules.preview(body)
+                    if (tracing != null) {
+                        tracing(
+                            HttpTrace(
+                                url = response.request.url.toString(),
+                                headers = requestHeaders,
+                                code = response.code,
+                                costMs = System.currentTimeMillis() - started,
+                                bytes = bytes,
+                                preview = preview,
+                            ),
+                        )
+                    }
                     ConfigFetch(
-                        raw = response.body?.string().orEmpty(),
+                        raw = body,
                         etag = response.header("ETag"),
                         notModified = false,
+                        code = response.code,
+                        bytes = bytes,
+                        preview = preview,
                     )
                 }
+            }
+        }.onFailure { error ->
+            if (tracing != null) {
+                tracing(
+                    HttpTrace(
+                        url = url,
+                        headers = requestHeaders,
+                        costMs = System.currentTimeMillis() - started,
+                        errorClass = error.javaClass.simpleName,
+                        errorMessage = error.message.orEmpty().take(200),
+                    ),
+                )
             }
         }
     }
@@ -94,11 +159,12 @@ class TvBoxApi(
             return@runResult homeFromExt(site, ext)
         }
         // type 0 是 TVBox 的 XML 接口：首页用 ac=list；其余类型仍是 JSON
+        val plan = TvBoxRequest.home(site)
         val raw = if (site.type == 0) {
-            runCatching { getFor(site, apiUrl(site, "ac=list")) }
-                .getOrElse { getFor(site, apiUrl(site, "ac=home")) }
+            runCatching { getFor(site, plan.first()) }
+                .getOrElse { getFor(site, plan.last()) }
         } else {
-            getFor(site, apiUrl(site, "ac=home"))
+            getFor(site, plan.first())
         }
         if (site.type == 0 && !looksLikeJson(raw)) {
             homeFromXml(site, raw)
@@ -121,22 +187,13 @@ class TvBoxApi(
             .orEmpty()
         if (site.type == 4) {
             return runResult {
-                val query = buildString {
-                    append("ac=detail&filter=true&t=").append(URLEncoder.encode(typeId, "UTF-8"))
-                    append("&pg=").append(page)
-                    append("&ext=")
-                        .append(URLEncoder.encode(base64(extJson.ifEmpty { "{}" }), "UTF-8"))
-                    siteExtend(site)?.takeIf { it.isNotBlank() }?.let {
-                        append("&extend=").append(URLEncoder.encode(it, "UTF-8"))
-                    }
-                }
-                fetchCategoryPage(site, typeId, query)
+                val url = TvBoxRequest.category(site, typeId, page, extJson, siteExtend(site)).first()
+                fetchCategoryPage(site, typeId, url)
             }
         }
         if (site.type == 0) {
             return runResult {
-                val query = "ac=videolist&t=${URLEncoder.encode(typeId, "UTF-8")}&pg=$page"
-                val raw = getFor(site, apiUrl(site, query))
+                val raw = getFor(site, TvBoxRequest.category(site, typeId, page).first())
                 if (looksLikeJson(raw)) {
                     categoryFromJson(site, raw, typeId)
                 } else {
@@ -144,18 +201,14 @@ class TvBoxApi(
                 }
             }
         }
-        val filterQuery = if (extJson.isEmpty()) {
-            ""
-        } else {
-            "&filter=true&f=" + URLEncoder.encode(extJson, "UTF-8")
-        }
+        val plan = TvBoxRequest.category(site, typeId, page, extJson)
         val first = runResult {
-            fetchCategoryPage(site, typeId, "ac=category&t=$typeId&pg=$page$filterQuery")
+            fetchCategoryPage(site, typeId, plan.first())
         }
         val firstItems = first.getOrNull()?.items
         if (!firstItems.isNullOrEmpty()) return first
         val second = runResult {
-            fetchCategoryPage(site, typeId, "ac=detail&t=$typeId&pg=$page$filterQuery")
+            fetchCategoryPage(site, typeId, plan.last())
         }
         val secondItems = second.getOrNull()?.items
         if (!secondItems.isNullOrEmpty()) return second
@@ -169,23 +222,15 @@ class TvBoxApi(
     private suspend fun fetchCategoryPage(
         site: SiteConfig,
         typeId: String,
-        query: String,
+        url: String,
     ): CategoryPage {
-        val raw = getFor(site, apiUrl(site, query))
+        val raw = getFor(site, url)
         return categoryFromJson(site, raw, typeId)
     }
 
     suspend fun detail(site: SiteConfig, id: String): Result<MediaDetail> = runResult {
-        val query = buildString {
-            append(if (site.type == 0) "ac=videolist&ids=" else "ac=detail&ids=")
-                .append(URLEncoder.encode(id, "UTF-8"))
-            if (site.type == 4) {
-                siteExtend(site)?.takeIf { it.isNotBlank() }?.let {
-                    append("&extend=").append(URLEncoder.encode(it, "UTF-8"))
-                }
-            }
-        }
-        val raw = getFor(site, apiUrl(site, query))
+        val extend = if (site.type == 4) siteExtend(site) else null
+        val raw = getFor(site, TvBoxRequest.detail(site, id, extend).first())
         if (site.type == 0 && !looksLikeJson(raw)) {
             detailFromXml(site, raw)
         } else {
@@ -198,31 +243,25 @@ class TvBoxApi(
         keyword: String,
         quick: Boolean = false,
     ): Result<List<MediaItem>> = runResult {
-        val encoded = URLEncoder.encode(keyword, "UTF-8")
+        val extend = if (site.type == 4) siteExtend(site) else null
+        val plan = TvBoxRequest.search(site, keyword, quick, extend)
         if (site.type == 0) {
-            val raw = getFor(site, apiUrl(site, "wd=$encoded"))
+            val raw = getFor(site, plan.first())
             if (!looksLikeJson(raw)) {
                 return@runResult parseXml(raw).select("list video")
                     .mapNotNull { xmlItem(site, it) }
             }
+            val body = getFor(site, plan[1])
+            val items = runCatching { searchFromJson(site, body) }.getOrDefault(emptyList())
+            if (items.isNotEmpty()) return@runResult items
+            val fallback = runCatching { getFor(site, plan[2]) }.getOrNull().orEmpty()
+            return@runResult runCatching { searchFromJson(site, fallback) }.getOrDefault(emptyList())
         }
-        val query = if (site.type == 4) {
-            buildString {
-                append("wd=").append(encoded).append("&ac=detail&quick=").append(quick)
-                siteExtend(site)?.takeIf { it.isNotBlank() }?.let {
-                    append("&extend=").append(URLEncoder.encode(it, "UTF-8"))
-                }
-            }
-        } else {
-            "wd=$encoded&ac=detail&quick=$quick"
-        }
-        val raw = getFor(site, apiUrl(site, query))
+        val raw = getFor(site, plan.first())
         val items = runCatching { searchFromJson(site, raw) }.getOrDefault(emptyList())
         if (items.isNotEmpty() || site.type == 4) items else {
             // 少数 type 1 站点仍用旧参数 ac=video，失败时兼容一次
-            val fallback = runCatching {
-                getFor(site, apiUrl(site, "ac=video&wd=$encoded&quick=$quick"))
-            }.getOrNull().orEmpty()
+            val fallback = runCatching { getFor(site, plan.last()) }.getOrNull().orEmpty()
             runCatching { searchFromJson(site, fallback) }.getOrDefault(emptyList())
         }
     }
@@ -330,15 +369,6 @@ class TvBoxApi(
         return text
     }
 
-    private fun base64(text: String): String =
-        Base64.Default.encode(text.toByteArray(Charsets.UTF_8))
-
-    private fun apiUrl(site: SiteConfig, query: String): String {
-        val base = site.api
-        val joiner = if (base.contains("?")) "&" else "?"
-        return "$base$joiner$query"
-    }
-
     private suspend fun get(url: String, headers: Map<String, String> = emptyMap()): String =
         getWithFinalUrl(url, headers).second
 
@@ -349,6 +379,11 @@ class TvBoxApi(
         suspendCancellableCoroutine { cont ->
             val host = runCatching { java.net.URI(url).host }.getOrNull() ?: url.take(40)
             Diagnostics.log("http", "GET $host")
+            val started = System.currentTimeMillis()
+            val tracing = trace
+            val requestHeaders = LinkedHashMap<String, String>().apply {
+                put("User-Agent", USER_AGENT)
+            }
             val builder = Request.Builder()
                 .url(url)
                 .header("User-Agent", USER_AGENT)
@@ -359,6 +394,7 @@ class TvBoxApi(
                 } else {
                     value
                 }
+                requestHeaders[name] = resolved
                 builder.header(name, resolved)
             }
             val call = client.newCall(builder.build())
@@ -366,14 +402,38 @@ class TvBoxApi(
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
                     Diagnostics.log("http", "失败 $host：${e.message ?: e.javaClass.simpleName}")
+                    if (tracing != null) {
+                        tracing(
+                            HttpTrace(
+                                url = url,
+                                headers = requestHeaders,
+                                costMs = System.currentTimeMillis() - started,
+                                errorClass = e.javaClass.simpleName,
+                                errorMessage = e.message.orEmpty().take(200),
+                            ),
+                        )
+                    }
                     if (cont.isActive) cont.resumeWith(Result.failure<Pair<String, String>>(e))
                 }
 
                 override fun onResponse(call: Call, response: Response) {
                     try {
                         response.use {
+                            val cost = System.currentTimeMillis() - started
                             if (!it.isSuccessful) {
                                 Diagnostics.log("http", "HTTP ${it.code} $host")
+                                if (tracing != null) {
+                                    tracing(
+                                        HttpTrace(
+                                            url = it.request.url.toString(),
+                                            headers = requestHeaders,
+                                            code = it.code,
+                                            costMs = cost,
+                                            errorClass = "HTTP",
+                                            errorMessage = "HTTP ${it.code}",
+                                        ),
+                                    )
+                                }
                                 if (cont.isActive) {
                                     cont.resumeWith(
                                         Result.failure<Pair<String, String>>(
@@ -384,6 +444,18 @@ class TvBoxApi(
                             } else {
                                 val finalUrl = it.request.url.toString()
                                 val body = it.body?.string().orEmpty()
+                                if (tracing != null) {
+                                    tracing(
+                                        HttpTrace(
+                                            url = finalUrl,
+                                            headers = requestHeaders,
+                                            code = it.code,
+                                            costMs = cost,
+                                            bytes = body.toByteArray().size,
+                                            preview = ProbeRules.preview(body),
+                                        ),
+                                    )
+                                }
                                 if (cont.isActive) {
                                     cont.resumeWith(Result.success(finalUrl to body))
                                 }

@@ -1,12 +1,6 @@
 package com.blinkbox.tv.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.net.Uri
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -75,10 +69,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -114,6 +105,7 @@ fun SettingsScreen(
     onAutoSwitchSource: (Boolean) -> Unit,
     diagnostics: List<String>,
     onClearDiagnostics: () -> Unit,
+    onOpenSiteProbe: () -> Unit = {},
     onOpenWeb: (String) -> Unit,
     onExportBackup: (Uri) -> Unit,
     onImportBackup: (Uri) -> Unit,
@@ -121,16 +113,8 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     var wallpaper by remember(state.settings.wallpaper) { mutableStateOf(state.settings.wallpaper) }
     var sandboxUrl by remember { mutableStateOf("") }
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri -> uri?.let(onExportBackup) }
-    val importLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri -> uri?.let(onImportBackup) }
 
     Column(
         modifier
@@ -571,71 +555,13 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(16.dp))
 
-        // 数据分组标题
-        SectionTitle("数据")
-        Spacer(Modifier.height(8.dp))
-
-        // ── 备份 ──────────────────────────────────────
-        SettingCardExpandable(
-            icon = Icons.Rounded.Backup,
-            iconTint = Color(0xFF4ADE80),
-            title = "备份与恢复",
-            subtitle = "导出收藏、历史与设置",
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GhostButton(text = "导出备份") {
-                    exportLauncher.launch("blinkbox-backup.json")
-                }
-                GhostButton(text = "导入备份") {
-                    importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                }
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        // ── 诊断 ──────────────────────────────────────
-        SettingCardExpandable(
-            icon = Icons.Rounded.BugReport,
-            iconTint = Color(0xFFF87171),
-            title = "诊断日志",
-            subtitle = "最近 8 条网络与加载记录",
-        ) {
-            if (diagnostics.isEmpty()) {
-                Text("暂无日志", color = BlinkTheme.colors.muted, fontSize = 11.sp)
-            } else {
-                diagnostics.takeLast(8).forEach { line ->
-                    Text(
-                        text = line,
-                        color = BlinkTheme.colors.muted,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(vertical = 1.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GhostButton(text = "复制日志") {
-                    val text = diagnostics.joinToString("\n")
-                    if (text.isBlank()) {
-                        Toast.makeText(context, "没有可复制的日志", Toast.LENGTH_SHORT).show()
-                        return@GhostButton
-                    }
-                    // 优先用系统 ClipboardManager —— Compose LocalClipboardManager 在某些 TV 设备模拟器上
-                    // 可能不真正写入系统剪贴板，导致"复制了但粘贴不出来"。系统 ClipboardManager 是硬兜底。
-                    runCatching {
-                        val sysClip = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        sysClip?.setPrimaryClip(ClipData.newPlainText("BlinkBox 诊断日志", text))
-                    }
-                    clipboard.setText(AnnotatedString(text))
-                    Toast.makeText(context, "已复制 ${diagnostics.size} 条日志", Toast.LENGTH_SHORT).show()
-                }
-                GhostButton(text = "清空日志") { onClearDiagnostics() }
-            }
-        }
+        SettingsDataSection(
+            diagnostics = diagnostics,
+            onClearDiagnostics = onClearDiagnostics,
+            onOpenSiteProbe = onOpenSiteProbe,
+            onExportBackup = onExportBackup,
+            onImportBackup = onImportBackup,
+        )
 
         Spacer(Modifier.height(18.dp))
         Text(
@@ -658,13 +584,13 @@ private fun MiniStat(label: String, value: String) {
 
 // ── 分组标题 ──────────────────────────────────────
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(text, color = BlinkTheme.colors.muted, fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
 }
 
 // ── 带图标的可展开卡片 ──────────────────────────────────────
 @Composable
-private fun SettingCardExpandable(
+internal fun SettingCardExpandable(
     icon: ImageVector,
     iconTint: Color,
     title: String,
@@ -739,7 +665,7 @@ private fun SettingCardExpandable(
 
 // ── 可点击进入子页面的设置卡片（与展开卡片同一套视觉） ──────────────
 @Composable
-private fun SettingNavCard(
+internal fun SettingNavCard(
     icon: ImageVector,
     iconTint: Color,
     title: String,
