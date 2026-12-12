@@ -134,13 +134,10 @@ jobs:
             } >> "$GITHUB_ENV"
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "签名密钥已从 Secrets 载入"
-          elif [ -f ".key/blinkbox-release.jks" ] && [ -f ".key/keystore.properties" ]; then
-            # 与 AVBox / FongMi 一致：使用仓库内本地密钥签名，无需额外 Secrets
-            echo "SIGNED=true" >> "$GITHUB_ENV"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-            echo "使用仓库内 .key/blinkbox-release.jks 签名"
           else
-            echo "::warning::未配置签名密钥，本次构建不签名并跳过发布"
+            # 没有 Secrets 时 Gradle 会自动退回 debug 签名（见 app/build.gradle.kts）。
+            # 产物可侧载安装，但不应作为正式 Release 发布。
+            echo "::warning::未配置 KEYSTORE_BASE64/KEYSTORE_PASSWORD/KEY_ALIAS，本次构建使用 debug 签名，不上传到正式 Release"
             echo "SIGNED=false" >> "$GITHUB_ENV"
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
@@ -163,7 +160,8 @@ jobs:
           if [ "${SIGNED}" = "true" ]; then
             NAME="BlinkBox-${{ steps.version.outputs.name }}.apk"
           else
-            NAME="BlinkBox-${{ steps.version.outputs.name }}-unsigned.apk"
+            # 没有 release 签名时 Gradle 会用 debug 签名兜底（build.gradle.kts）
+            NAME="BlinkBox-${{ steps.version.outputs.name }}-debug-signed.apk"
           fi
           cp "$SRC" "dist/$NAME"
           ls -lh dist
