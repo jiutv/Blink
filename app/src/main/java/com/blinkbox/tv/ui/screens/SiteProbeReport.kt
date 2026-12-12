@@ -90,26 +90,7 @@ internal fun ProbeReportCard(report: ProbeReport) {
             )
         }
 
-        report.failedStep?.let { step ->
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(FailRed.copy(alpha = 0.12f))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(
-                    text = "${report.failureTitle}${step.note.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}",
-                    color = FailRed,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (step.hint.isNotBlank()) {
-                    Text("建议：${step.hint}", color = colors.text, fontSize = 10.sp)
-                }
-            }
-        }
+        report.failedStep?.let { step -> FailureBanner(report, step) }
 
         if (report.api.isNotBlank()) ParamLine("请求地址", report.api)
         ParamLine("站点类型", "type ${report.siteType}" + if (report.timeoutSeconds > 0) " · 超时 ${report.timeoutSeconds}s" else "")
@@ -137,6 +118,29 @@ internal fun ProbeReportCard(report: ProbeReport) {
             }
             clipboard.setText(AnnotatedString(text))
             Toast.makeText(context, "报告已复制", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+@Composable
+private fun FailureBanner(report: ProbeReport, step: ProbeStep) {
+    val colors = BlinkTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(FailRed.copy(alpha = 0.12f))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(
+            text = "${report.failureTitle}${step.note.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}",
+            color = FailRed,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        if (step.hint.isNotBlank()) {
+            Text("建议：${step.hint}", color = colors.text, fontSize = 10.sp)
         }
     }
 }

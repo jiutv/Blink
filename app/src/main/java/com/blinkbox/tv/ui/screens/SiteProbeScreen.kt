@@ -11,11 +11,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,139 +63,163 @@ fun SiteProbeScreen(
     onClearReports: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = BlinkTheme.colors
     Column(
         modifier
             .fillMaxSize()
-            .background(colors.ink),
+            .background(BlinkTheme.colors.ink),
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 4.dp, end = 8.dp, top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "返回",
-                    tint = colors.text,
-                )
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "站点检测",
-                    color = colors.text,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "请求参数 · 请求去向 · 失败原因",
-                    color = colors.muted,
-                    fontSize = 10.sp,
-                )
-            }
-            if (probe.running) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = colors.switchOn,
-                )
-                Spacer(Modifier.width(10.dp))
-            }
-        }
-
+        ProbeHeader(running = probe.running, onBack = onBack)
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item { IntroCard() }
-
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GhostButton(text = "检测全部站点") { onProbeAll() }
-                    GhostButton(text = "检测配置源") { onProbeSources() }
-                }
-            }
-
+            item { ProbeActions(onProbeAll, onProbeSources) }
             if (probe.progress.isNotBlank()) {
-                item {
-                    Text(
-                        text = probe.progress,
-                        color = colors.switchOn,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 2.dp),
-                    )
-                }
+                item { ProgressLine(probe.progress) }
             }
-
-            if (sources.isNotEmpty()) {
-                item { SectionLabel("配置源 · ${sources.size}") }
-                items(sources, key = { "source-${it.id}" }) { source ->
-                    ProbeTargetRow(
-                        icon = Icons.Rounded.Cloud,
-                        tint = Color(0xFF60A5FA),
-                        title = source.name.ifBlank { source.url.substringAfterLast('/').ifBlank { "未命名源" } },
-                        subtitle = buildString {
-                            append(if (source.type == "live") "直播源" else "点播源")
-                            if (!source.enabled) append(" · 已停用")
-                            append(" · ").append(source.url)
-                        },
-                        status = "",
-                        onClick = { onProbeSource(source.id) },
-                    )
-                }
-            }
-
-            item { SectionLabel("站点 · ${sites.size}") }
-            if (sites.isEmpty()) {
-                item {
-                    Text(
-                        text = "还没有可用站点，先在配置管理里添加点播源。",
-                        color = colors.muted,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp),
-                    )
-                }
-            } else {
-                items(sites, key = { "site-${it.key}" }) { site ->
-                    val health = probe.health[site.key]
-                    ProbeTargetRow(
-                        icon = Icons.Rounded.Language,
-                        tint = Color(0xFF4ADE80),
-                        title = site.name.ifBlank { site.key },
-                        subtitle = buildString {
-                            append("type ").append(site.type)
-                            if (site.isSpider) append(" · Spider")
-                            append(" · ").append(site.api)
-                        },
-                        status = healthText(health),
-                        onClick = { onProbeSite(site.key) },
-                    )
-                }
-            }
-
-            if (probe.reports.isNotEmpty()) {
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        SectionLabel("检测结果 · ${probe.reports.size}")
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            text = "清空",
-                            color = colors.muted,
-                            fontSize = 11.sp,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable { onClearReports() }
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-                items(probe.reports) { report -> ProbeReportCard(report) }
-            }
+            sourceSection(sources, onProbeSource)
+            siteSection(sites, probe.health, onProbeSite)
+            reportSection(probe.reports, onClearReports)
         }
     }
+}
+
+@Composable
+private fun ProbeHeader(running: Boolean, onBack: () -> Unit) {
+    val colors = BlinkTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 8.dp, top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "返回",
+                tint = colors.text,
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "站点检测",
+                color = colors.text,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "请求参数 · 请求去向 · 失败原因",
+                color = colors.muted,
+                fontSize = 10.sp,
+            )
+        }
+        if (running) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = colors.switchOn,
+            )
+            Spacer(Modifier.width(10.dp))
+        }
+    }
+}
+
+@Composable
+private fun ProbeActions(onProbeAll: () -> Unit, onProbeSources: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GhostButton(text = "检测全部站点") { onProbeAll() }
+        GhostButton(text = "检测配置源") { onProbeSources() }
+    }
+}
+
+@Composable
+private fun ProgressLine(text: String) {
+    Text(
+        text = text,
+        color = BlinkTheme.colors.switchOn,
+        fontSize = 11.sp,
+        modifier = Modifier.padding(horizontal = 2.dp),
+    )
+}
+
+private fun LazyListScope.sourceSection(
+    sources: List<ConfigSource>,
+    onProbeSource: (String) -> Unit,
+) {
+    if (sources.isEmpty()) return
+    item { SectionLabel("配置源 · ${sources.size}") }
+    items(sources, key = { "source-${it.id}" }) { source ->
+        ProbeTargetRow(
+            icon = Icons.Rounded.Cloud,
+            tint = Color(0xFF60A5FA),
+            title = source.name.ifBlank { source.url.substringAfterLast('/').ifBlank { "未命名源" } },
+            subtitle = buildString {
+                append(if (source.type == "live") "直播源" else "点播源")
+                if (!source.enabled) append(" · 已停用")
+                append(" · ").append(source.url)
+            },
+            status = "",
+            onClick = { onProbeSource(source.id) },
+        )
+    }
+}
+
+private fun LazyListScope.siteSection(
+    sites: List<SiteConfig>,
+    health: Map<String, SiteHealth>,
+    onProbeSite: (String) -> Unit,
+) {
+    item { SectionLabel("站点 · ${sites.size}") }
+    if (sites.isEmpty()) {
+        item {
+            Text(
+                text = "还没有可用站点，先在配置管理里添加点播源。",
+                color = BlinkTheme.colors.muted,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp),
+            )
+        }
+        return
+    }
+    items(sites, key = { "site-${it.key}" }) { site ->
+        ProbeTargetRow(
+            icon = Icons.Rounded.Language,
+            tint = Color(0xFF4ADE80),
+            title = site.name.ifBlank { site.key },
+            subtitle = buildString {
+                append("type ").append(site.type)
+                if (site.isSpider) append(" · Spider")
+                append(" · ").append(site.api)
+            },
+            status = healthText(health[site.key]),
+            onClick = { onProbeSite(site.key) },
+        )
+    }
+}
+
+private fun LazyListScope.reportSection(
+    reports: List<com.blinkbox.tv.data.ProbeReport>,
+    onClearReports: () -> Unit,
+) {
+    if (reports.isEmpty()) return
+    item {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionLabel("检测结果 · ${reports.size}")
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "清空",
+                color = BlinkTheme.colors.muted,
+                fontSize = 11.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable { onClearReports() }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+    }
+    items(reports) { report -> ProbeReportCard(report) }
 }
 
 @Composable
@@ -222,7 +247,7 @@ private fun IntroCard() {
                 fontSize = 11.sp,
             )
             Text(
-                text = "每步都会记录完整地址、header、HTTP 码、耗时和响应预览；失败时给出是配置源、DNS、连接、TLS、HTTP 状态、返回内容还是接口字段的问题。报告只保存在内存。",
+                text = "每步记录完整地址、header、HTTP 码、耗时与响应预览；失败时指出是配置源、DNS、连接、TLS、HTTP 状态、返回内容还是接口字段的问题。报告只保存在内存。",
                 color = colors.muted,
                 fontSize = 10.sp,
             )
@@ -243,7 +268,7 @@ private fun SectionLabel(text: String) {
 
 @Composable
 private fun ProbeTargetRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     tint: Color,
     title: String,
     subtitle: String,

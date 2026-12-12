@@ -166,7 +166,8 @@ object ProbeRules {
 
     /** 响应预览：去掉 BOM、压缩空行、截断到 [max] 字，HTML 会显式标注。 */
     fun preview(raw: String?, max: Int = 240): String {
-        val text = raw.orEmpty().trimStart('\uFEFF').trim()
+        // 先粗截断，避免几十 MB 的响应整份参与 split
+        val text = raw.orEmpty().take(4000).trimStart('\uFEFF').trim()
         if (text.isEmpty()) return "(空响应)"
         val collapsed = text.split('\n').joinToString("\n") { it.trim() }
         val head = if (looksLikeHtml(collapsed)) "[HTML] $collapsed" else collapsed

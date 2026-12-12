@@ -133,78 +133,105 @@ class SiteProbeRunner(
         onProgress: (String) -> Unit,
     ) {
         var firstItem = feed?.sections?.firstOrNull()?.items?.firstOrNull()
+        val (categoryStep, categoryItem) = probeCategory(site, feed, limit, onProgress)
+        steps += categoryStep
+        firstItem = firstItem ?: categoryItem
+        val (searchStep, searchItem) = probeSearch(site, firstItem, limit, onProgress)
+        steps += searchStep
+        steps += probeDetail(site, searchItem ?: firstItem, limit, onProgress)
+    }
+
+    private suspend fun probeCategory(
+        site: SiteConfig,
+        feed: HomeFeed?,
+        limit: Long,
+        onProgress: (String) -> Unit,
+    ): Pair<ProbeStep, MediaItem?> {
         val category = feed?.categories?.firstOrNull()
-        if (category == null) {
-            steps += ProbeStep.skip(ProbeStage.CATEGORY, "首页没有返回分类")
-        } else {
-            onProgress("检测分类「${category.name}」…")
-            val mark = mark()
-            val call = withTimeoutOrNull(limit) {
-                if (site.isSpider) {
-                    spiderRepository.category(site, category.id, 1)
-                } else {
-                    api.category(site, category.id, 1).map { it.items }
-                }
-            }
-            val items = call?.getOrNull()
-            steps += when {
-                call == null -> timedOut(ProbeStage.CATEGORY, mark, limit)
-                call.isFailure -> failed(ProbeStage.CATEGORY, mark, call.exceptionOrNull()!!)
-                items.isNullOrEmpty() -> succeeded(
-                    ProbeStage.CATEGORY,
-                    mark,
-                    "分类「${category.name}」返回 0 条",
-                    FailKind.EMPTY,
-                )
-
-                else -> {
-                    firstItem = firstItem ?: items.firstOrNull()
-                    succeeded(ProbeStage.CATEGORY, mark, "分类「${category.name}」返回 ${items.size} 条")
-                }
+            ?: return ProbeStep.skip(ProbeStage.CATEGORY, "首页没有返回分类") to null
+        onProgress("检测分类「${category.name}」…")
+        val mark = mark()
+        val call = withTimeoutOrNull(limit) {
+            if (site.isSpider) {
+                spiderRepository.category(site, category.id, 1)
+            } else {
+                api.category(site, category.id, 1).map { it.items }
             }
         }
+        val items = call?.getOrNull()
+        return when {
+            call == null -> timedOut(ProbeStage.CATEGORY, mark, limit) to null
+            call.isFailure -> failed(ProbeStage.CATEGORY, mark, call.exceptionOrNull()!!) to null
+            items.isNullOrEmpty() -> succeeded(
+                ProbeStage.CATEGORY,
+                mark,
+                "分类「${category.name}」返回 0 条",
+                FailKind.EMPTY,
+            ) to null
 
+            else -> succeeded(
+                ProbeStage.CATEGORY,
+                mark,
+                "分类「${category.name}」返回 ${items.size} 条",
+            ) to items.firstOrNull()
+        }
+    }
+
+    private suspend fun probeSearch(
+        site: SiteConfig,
+        seed: MediaItem?,
+        limit: Long,
+        onProgress: (String) -> Unit,
+    ): Pair<ProbeStep, MediaItem?> {
         if (!site.searchable) {
-            steps += ProbeStep.skip(ProbeStage.SEARCH, "站点未开启搜索")
-        } else {
-            val keyword = firstItem?.name?.takeIf { it.isNotBlank() } ?: DEFAULT_KEYWORD
-            onProgress("检测搜索「$keyword」…")
-            val mark = mark()
-            val call = withTimeoutOrNull(limit) {
-                if (site.isSpider) {
-                    spiderRepository.search(site, keyword)
-                } else {
-                    api.search(site, keyword, site.quickSearch)
-                }
-            }
-            val items = call?.getOrNull()
-            steps += when {
-                call == null -> timedOut(ProbeStage.SEARCH, mark, limit)
-                call.isFailure -> failed(ProbeStage.SEARCH, mark, call.exceptionOrNull()!!)
-                items.isNullOrEmpty() -> succeeded(
-                    ProbeStage.SEARCH,
-                    mark,
-                    "关键词「$keyword」返回 0 条",
-                    FailKind.EMPTY,
-                )
-
-                else -> {
-                    firstItem = items.firstOrNull() ?: firstItem
-                    succeeded(ProbeStage.SEARCH, mark, "关键词「$keyword」返回 ${items.size} 条")
-                }
+            return ProbeStep.skip(ProbeStage.SEARCH, "站点未开启搜索") to null
+        }
+        val keyword = seed?.name?.takeIf { it.isNotBlank() } ?: DEFAULT_KEYWORD
+        onProgress("检测搜索「$keyword」…")
+        val mark = mark()
+        val call = withTimeoutOrNull(limit) {
+            if (site.isSpider) {
+                spiderRepository.search(site, keyword)
+            } else {
+                api.search(site, keyword, site.quickSearch)
             }
         }
+        val items = call?.getOrNull()
+        return when {
+            call == null -> timedOut(ProbeStage.SEARCH, mark, limit) to null
+            call.isFailure -> failed(ProbeStage.SEARCH, mark, call.exceptionOrNull()!!) to null
+            items.isNullOrEmpty() -> succeeded(
+                ProbeStage.SEARCH,
+                mark,
+                "关键词「$keyword」返回 0 条",
+                FailKind.EMPTY,
+            ) to null
 
-        val target: MediaItem = firstItem ?: run {
-            steps += ProbeStep.skip(ProbeStage.DETAIL, "没有可用于详情的条目")
-            return
+            else -> succeeded(
+                ProbeStage.SEARCH,
+                mark,
+                "关键词「$keyword」返回 ${items.size} 条",
+            ) to items.firstOrNull()
         }
+    }
+
+    private suspend fun probeDetail(
+        site: SiteConfig,
+        target: MediaItem?,
+        limit: Long,
+        onProgress: (String) -> Unit,
+    ): ProbeStep {
+        if (target == null) return ProbeStep.skip(ProbeStage.DETAIL, "没有可用于详情的条目")
         onProgress("检测详情「${target.name}」…")
         val mark = mark()
         val call = withTimeoutOrNull(limit) {
-            if (site.isSpider) spiderRepository.detail(site, target.id) else api.detail(site, target.id)
+            if (site.isSpider) {
+                spiderRepository.detail(site, target.id)
+            } else {
+                api.detail(site, target.id)
+            }
         }
-        steps += when {
+        return when {
             call == null -> timedOut(ProbeStage.DETAIL, mark, limit)
             call.isFailure -> failed(ProbeStage.DETAIL, mark, call.exceptionOrNull()!!)
             else -> {
