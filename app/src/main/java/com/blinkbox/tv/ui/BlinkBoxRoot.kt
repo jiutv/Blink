@@ -56,6 +56,7 @@ import com.blinkbox.tv.ui.screens.LiveFullscreenScreen
 import com.blinkbox.tv.ui.screens.PlayerScreen
 import com.blinkbox.tv.ui.screens.SearchScreen
 import com.blinkbox.tv.ui.screens.SettingsScreen
+import com.blinkbox.tv.ui.screens.SiteProbeScreen
 import com.blinkbox.tv.ui.screens.WebSandboxScreen
 import com.blinkbox.tv.ui.screens.WebViewLiveScreen
 import com.blinkbox.tv.ui.screens.isWebViewLive
@@ -71,6 +72,7 @@ sealed interface Screen {
     data object Library : Screen
     data object Settings : Screen
     data object ConfigManagement : Screen
+    data object SiteProbe : Screen
     data class WebSandbox(val url: String) : Screen
     data class WebViewLive(
         val channels: List<LiveChannel>,
@@ -122,6 +124,7 @@ fun BlinkBoxRoot(
     val state by vm.ui.collectAsState()
     val searchState by searchVm.ui.collectAsState()
     val diagnostics by vm.diagnostics.collectAsState()
+    val probe by vm.probe.collectAsState()
     val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
     val current = stack.lastOrNull() ?: Screen.Home
     val hazeState = remember { HazeState() }
@@ -524,6 +527,7 @@ fun BlinkBoxRoot(
                         onAutoSwitchSource = { vm.setAutoSwitchSource(it) },
                         diagnostics = diagnostics,
                         onClearDiagnostics = { vm.clearDiagnostics() },
+                        onOpenSiteProbe = { push(Screen.SiteProbe) },
                         onOpenWeb = { push(Screen.WebSandbox(it)) },
                         onExportBackup = { vm.exportBackup(it) },
                         onImportBackup = { vm.importBackup(it) },
@@ -552,6 +556,22 @@ fun BlinkBoxRoot(
                         onRetry = { vm.reloadSources() },
                         modifier = contentModifier,
                     )
+
+                    Screen.SiteProbe -> {
+                        LaunchedEffect(Unit) { vm.loadProbeHealth() }
+                        SiteProbeScreen(
+                            sources = state.settings.sources,
+                            sites = state.sites,
+                            probe = probe,
+                            onBack = { pop() },
+                            onProbeSite = { vm.probeSite(it) },
+                            onProbeAll = { vm.probeAllSites() },
+                            onProbeSource = { id -> vm.probeSource(id) },
+                            onProbeSources = { vm.probeSources() },
+                            onClearReports = { vm.clearProbeReports() },
+                            modifier = contentModifier,
+                        )
+                    }
 
                     is Screen.WebSandbox -> WebSandboxScreen(
                         initialUrl = current.url,
@@ -587,6 +607,7 @@ fun BlinkBoxRoot(
             Screen.Library -> NavTab.Library
             Screen.Settings -> NavTab.Settings
             Screen.ConfigManagement -> NavTab.Settings
+            Screen.SiteProbe -> NavTab.Settings
             else -> null
         }
         if (currentTab != null) {

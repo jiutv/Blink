@@ -15,7 +15,9 @@ import com.blinkbox.tv.data.UserAgents
 import com.blinkbox.tv.data.DohResolver
 import com.blinkbox.tv.data.LiveRepository
 import com.blinkbox.tv.data.PlaybackResolver
+import com.blinkbox.tv.data.ProbeReport
 import com.blinkbox.tv.data.SearchRepository
+import com.blinkbox.tv.data.SiteProbeRunner
 import com.blinkbox.tv.data.SpiderRepository
 import com.blinkbox.tv.data.SiteHealthStore
 import com.blinkbox.tv.data.TvBoxApi
@@ -33,6 +35,7 @@ import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.SiteConfig
+import com.blinkbox.tv.model.SiteHealth
 import com.blinkbox.tv.model.TvBoxConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -117,6 +120,14 @@ data class UiState(
     }
 }
 
+/** 站点检测页的界面状态：报告只留在内存，不写磁盘。 */
+data class ProbeState(
+    val running: Boolean = false,
+    val progress: String = "",
+    val reports: List<ProbeReport> = emptyList(),
+    val health: Map<String, SiteHealth> = emptyMap(),
+)
+
 class AppViewModel(
     private val repository: AppRepository,
     private val api: TvBoxApi,
@@ -132,6 +143,11 @@ class AppViewModel(
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
     val diagnostics: StateFlow<List<String>> = Diagnostics.lines
+
+    private val _probe = MutableStateFlow(ProbeState())
+    val probe: StateFlow<ProbeState> = _probe.asStateFlow()
+    private val probeRunner by lazy { SiteProbeRunner(configRepository, spiderRepository) }
+    private var probeJob: Job? = null
     private var homeJob: Job? = null
     private val homeCache = mutableMapOf<String, HomeFeed>()
     private val detailCache = object : LruCache<String, MediaDetail>(12) {
@@ -1100,6 +1116,84 @@ class AppViewModel(
         }
     }
 
+    /** 打开检测页时刷新健康分，只用于列表展示。 */
+    fun loadProbeHealth() {
+        viewModelScope.launch {
+            val snapshot = runCatching { health.snapshot() }.getOrDefault(emptyMap())
+            _probe.update { it.copy(health = snapshot) }
+        }
+    }
+
+    fun probeSite(key: String) {
+        val site = _ui.value.sites.firstOrNull { it.key == key } ?: return
+        runProbe(listOf(site))
+    }
+
+    fun probeAllSites() {
+        runProbe(_ui.value.sites.take(MAX_PROBE_SITES))
+    }
+
+    fun probeSources() {
+        val sources = _ui.value.settings.sources.filter { it.url.isNotBlank() }
+        if (sources.isEmpty()) {
+            _probe.update { it.copy(running = false, progress = "", reports = emptyList()) }
+            _ui.update { it.copy(message = "还没有配置源") }
+            return
+        }
+        probeJob?.cancel()
+        probeJob = viewModelScope.launch {
+            _probe.update { it.copy(running = true, reports = emptyList(), progress = "准备检测配置源…") }
+            val reports = mutableListOf<ProbeReport>()
+            for ((index, source) in sources.withIndex()) {
+                val label = source.name.ifBlank { source.url }
+                val report = probeRunner.probeSource(source) { text ->
+                    _probe.update { it.copy(progress = "[${index + 1}/${sources.size}] $label · $text") }
+                }
+                reports += report
+                _probe.update { it.copy(reports = reports.toList()) }
+            }
+            _probe.update { it.copy(running = false, progress = "") }
+        }
+    }
+
+    /** 单个配置源的检测。 */
+    fun probeSource(id: String) {
+        val source = _ui.value.settings.sources.firstOrNull { it.id == id } ?: return
+        probeJob?.cancel()
+        probeJob = viewModelScope.launch {
+            _probe.update { it.copy(running = true, reports = emptyList(), progress = "检测配置源…") }
+            val report = probeRunner.probeSource(source) { text ->
+                _probe.update { it.copy(progress = "${source.name} · $text") }
+            }
+            _probe.update { it.copy(running = false, progress = "", reports = listOf(report)) }
+        }
+    }
+
+    fun clearProbeReports() {
+        _probe.update { it.copy(reports = emptyList(), progress = "") }
+    }
+
+    private fun runProbe(sites: List<SiteConfig>) {
+        if (sites.isEmpty()) {
+            _probe.update { it.copy(running = false, progress = "", reports = emptyList()) }
+            _ui.update { it.copy(message = "没有可检测的站点，请先配置接口") }
+            return
+        }
+        probeJob?.cancel()
+        probeJob = viewModelScope.launch {
+            _probe.update { it.copy(running = true, reports = emptyList(), progress = "准备检测…") }
+            val reports = mutableListOf<ProbeReport>()
+            for ((index, site) in sites.withIndex()) {
+                val report = probeRunner.probeSite(site) { text ->
+                    _probe.update { it.copy(progress = "[${index + 1}/${sites.size}] ${site.name} · $text") }
+                }
+                reports += report
+                _probe.update { it.copy(reports = reports.toList()) }
+            }
+            _probe.update { it.copy(running = false, progress = "") }
+        }
+    }
+
     fun recordPlayback(item: MediaItem, episodeName: String, positionMs: Long, durationMs: Long) {
         if (item.siteKey == LiveSourceKey || item.siteKey == WebSandboxSiteKey) return
         viewModelScope.launch {
@@ -1236,5 +1330,6 @@ class AppViewModel(
     companion object {
         const val LiveSourceKey = "live"
         const val WebSandboxSiteKey = "web_sandbox"
+        private const val MAX_PROBE_SITES = 5
     }
 }
